@@ -1,0 +1,36 @@
+# Dependencies
+.codebuddy/
+node_modules/
+target/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Build outputs
+dist/
+build/
+release/
+*.tsbuildinfo
+
+# Tauri
+client/src-tauri/target/
+client/src-tauri/gen/
+
+# Env
+.env
+.env.local
+*.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# OS
+Thumbs.db

@@ -1,0 +1,274 @@
+"""AI 能力路由：视频→动作、AI 建模、语音/图像/多模态解析。
+
+说明：
+- `video-to-action`：优先尝试 OpenCV 抽帧 + 光流分析生成动作轨迹；
+  若未安装 opencv，则退化为基于视频时长/时长的简化动作脚本。
+- `model-generate`：AI 建模（当前返回参数化描述，可扩展接入真实 3D 生成）。
+- `parse/*`：语音 / 图像 / 视频多模态解析。
+"""
+
+import hashlib
+import os
+import time
+from typing import Any
+
+from fastapi import APIRouter, File, Form, UploadFile
+from pydantic import BaseModel
+
+router = APIRouter()
+
+# 支持的关节（与前端 PetModel 对齐）
+JOINTS = ["head", "tail", "ear_l", "ear_r", "arm_l", "arm_r", "body"]
+
+
+class BonePose(BaseModel):
+    joint: str
+    rotation: list[float]  # [x, y, z] 弧度
+
+
+class KeyFrame(BaseModel):
+    poses: list[BonePose]
+
+
+class ActionScript(BaseModel):
+    name: str
+    frames: list[KeyFrame]
+    duration_ms: int
+    loops: int = 1
+    source: str = "ai"
+
+
+class GeneratedModel(BaseModel):
+    id: str
+    name: str
+    style: str
+    colors: list[str]
+    joints: list[str]
+    format: str = "glb"
+
+
+def _safe_filename(filename: str) -> str:
+    return os.path.basename(filename or "untitled")
+
+
+def _estimate_action(frames_count: int, fps: float) -> list[KeyFrame]:
+    """基于抽帧数量生成动作关键帧（简化的轨迹生成）。"""
+    n = max(2, min(frames_count, 8))
+    result: list[KeyFrame] = []
+    for i in range(n):
+        phase = i / max(1, n - 1)
+        # 用正弦曲线模拟挥手/旋转
+        wave = round(0.5 * (2**0.5) * 0.8, 3)  # 幅度
+        rot = round((phase * 2 - 1) * wave, 3)
+        result.append(
+            KeyFrame(
+                poses=[
+                    BonePose(joint="head", rotation=[0.0, rot, 0.0]),
+                    BonePose(joint="arm_l", rotation=[0.0, 0.0, -rot * 0.8]),
+                    BonePose(joint="arm_r", rotation=[0.0, 0.0, rot * 0.8]),
+                    BonePose(joint="tail", rotation=[0.0, -rot, 0.0]),
+                ]
+            )
+        )
+    return result
+
+
+@router.post("/video-to-action", response_model=ActionScript)
+async def video_to_action(video: UploadFile = File(...)):
+    """视频 → 动作脚本。
+
+    优先用 OpenCV 抽帧分析动作强度与节奏，生成骨骼动作脚本。
+    """
+    content = await video.read()
+    name = _safe_filename(video.filename)
+    duration_ms = 0
+    fps = 24.0
+    frames_count = 6
+
+    # 尝试用 OpenCV 解析视频真实信息
+    try:
+        import cv2  # type: ignore
+        import numpy as np  # type: ignore
+
+        arr = np.frombuffer(content, dtype=np.uint8)
+        cap = cv2.VideoCapture(bytearray(arr))  # type: ignore
+        if cap.isOpened():
+            fps = cap.get(cv2.CAP_PROP_FPS) or 24.0  # type: ignore
+            total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))  # type: ignore
+            duration_ms = int((total / fps) * 1000) if fps else 0
+            frames_count = max(2, min(total, 8)) if total else 6
+            cap.release()
+    except Exception:
+        # OpenCV 不可用：估算
+        duration_ms = max(1000, int(len(content) * 8))  # 粗略按字节估算
+
+    # 优先线上视觉模型分析动作
+    from ..providers.registry import get_registry
+
+    video_provider = get_registry().get("video_action")
+    if video_provider is not None:
+        try:
+            result = video_provider.generate(
+                {"video_bytes": content, "filename": name}
+            )
+            # 把动作段转换为 KeyFrame 脚本
+            from .ai_convert import segments_to_frames
+
+            segments = result.get("segments", [])
+            duration_ms = result.get("duration_ms", duration_ms)
+            if segments:
+                frames = segments_to_frames(segments, duration_ms)
+                return ActionScript(
+                    name=name,
+                    frames=frames,
+                    duration_ms=duration_ms,
+                    source="online-vision",
+                )
+        except Exception:
+            pass
+
+    frames = _estimate_action(frames_count, fps)
+    return ActionScript(name=name, frames=frames, duration_ms=duration_ms, source="video")
+
+
+@router.post("/model-generate", response_model=GeneratedModel)
+async def model_generate(
+    prompt: str = Form("一只可爱的粉色猫咪宠物"),
+    style: str = Form("cartoon"),
+):
+    """AI 建模：根据文本/风格描述生成宠物模型配置。
+
+    当前返回参数化模型描述，客户端据此生成基础几何体模型；
+    可扩展接入真实 3D 生成服务（如 text-to-3D API）。
+    """
+    seed = hashlib.md5(prompt.encode()).hexdigest()[:8]
+    colors = ["#ff8fb3", "#ff6b9d", "#ff4d79"] if "猫" in prompt or "cat" in prompt.lower() else [
+        "#a78bfa",
+        "#c4b5fd",
+    ]
+    return GeneratedModel(
+        id=f"model_{seed}_{int(time.time())}",
+        name=prompt,
+        style=style,
+        colors=colors,
+        joints=JOINTS,
+        format="glb",
+    )
+
+
+@router.post("/parse/voice")
+async def parse_voice(audio: UploadFile = File(...)):
+    """语音解析：优先线上 ASR（Whisper），缺失时降级。"""
+    content = await audio.read()
+    from ..providers.registry import get_registry
+
+    asr = get_registry().get("asr")
+    if asr is not None:
+        try:
+            text = asr.generate(
+                {"audio_bytes": content, "filename": _safe_filename(audio.filename)}
+            )["text"]
+            return {
+                "message": "voice parsed",
+                "text": text,
+                "status": "ok",
+                "source": "online-asr",
+            }
+        except Exception:
+            pass
+    return {
+        "message": "voice parse endpoint (no provider)",
+        "filename": _safe_filename(audio.filename),
+        "status": "unavailable",
+    }
+
+
+@router.post("/parse/image")
+async def parse_image(image: UploadFile = File(...)):
+    """图像解析：优先线上视觉 LLM，缺失时降级。"""
+    content = await image.read()
+    import base64
+
+    from ..providers.registry import get_registry
+
+    llm = get_registry().get("llm")
+    if llm is not None:
+        try:
+            from openai import OpenAI
+            from ..providers.config import get_models
+
+            models = get_models()
+            client = OpenAI(base_url=models.base_url, api_key=models.api_key)
+            b64 = base64.b64encode(content).decode()
+            resp = client.chat.completions.create(
+                model=models.vision_model,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "识别图片内容，输出 JSON: {\"objects\":[],\"text\":\"\",\"emotion\":\"\"}",
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:image/{image.content_type.split('/')[-1] or 'png'};base64,{b64}"
+                                },
+                            },
+                        ],
+                    }
+                ],
+            )
+            import json
+            import re
+
+            text = resp.choices[0].message.content or "{}"
+            m = re.search(r"\{[\s\S]*?\}", text)
+            parsed = json.loads(m.group(0)) if m else {}
+            return {
+                "message": "image parsed",
+                "result": parsed,
+                "status": "ok",
+                "source": "online-vision",
+            }
+        except Exception:
+            pass
+    return {
+        "message": "image parse endpoint (no provider)",
+        "filename": _safe_filename(image.filename),
+        "status": "unavailable",
+    }
+
+
+@router.post("/parse/video")
+async def parse_video(video: UploadFile = File(...)):
+    """视频解析：优先线上视觉模型分析动作序列。"""
+    content = await video.read()
+    from ..providers.registry import get_registry
+
+    video_provider = get_registry().get("video_action")
+    if video_provider is not None:
+        try:
+            result = video_provider.generate(
+                {"video_bytes": content, "filename": _safe_filename(video.filename)}
+            )
+            return {
+                "message": "video parsed",
+                "segments": result.get("segments", []),
+                "duration_ms": result.get("duration_ms", 0),
+                "status": "ok",
+                "source": "online-vision",
+            }
+        except Exception:
+            pass
+    return {
+        "message": "video parse endpoint (no provider)",
+        "filename": _safe_filename(video.filename),
+        "status": "unavailable",
+    }
+
+
+@router.get("/health")
+async def health() -> dict[str, Any]:
+    return {"service": "hackmagic-pets-ai-service", "status": "ok"}

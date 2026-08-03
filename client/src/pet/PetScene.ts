@@ -1,0 +1,274 @@
+import * as THREE from "three";
+import { JointId, PetModel } from "./PetModel";
+import { PetBehavior } from "./PetBehavior";
+import { ActionSystem } from "./action/ActionSystem";
+import { ActionScript } from "./action/ActionTypes";
+import { InputManager } from "../input/InputManager";
+import { InputParser } from "../input/InputParser";
+import { CommandSystem } from "../command/CommandSystem";
+import { MusicEngine } from "../music/MusicEngine";
+import { MusicBox } from "../music/MusicBox";
+import { usePetStore } from "../store/petStore";
+
+/**
+ * 3D 宠物场景：整合渲染、宠物行为、动作系统、输入、命令、音乐。
+ * 作为客户端核心的编排中心。
+ */
+export class PetScene {
+  readonly pet: PetModel;
+  readonly behavior: PetBehavior;
+  readonly actions: ActionSystem;
+  readonly music: MusicEngine;
+  readonly musicBox: MusicBox;
+  readonly commands: CommandSystem;
+  readonly parser: InputParser;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private input!: InputManager;
+  private mountEl: HTMLElement | null = null;
+  private rafId = 0;
+  private clock = new THREE.Clock();
+  private disposers: (() => void)[] = [];
+
+  // 吐图标粒子
+  private thrownIcons: THREE.Mesh[] = [];
+  private throwTimer = 0;
+
+  constructor() {
+    this.pet = new PetModel();
+    this.behavior = new PetBehavior(this.pet);
+    this.actions = new ActionSystem(this.pet);
+    this.music = new MusicEngine();
+    this.musicBox = new MusicBox(this.music);
+    this.commands = new CommandSystem();
+    this.parser = new InputParser();
+
+    // 绑定命令执行器
+    this.commands.setExecutor((action, args) => {
+      this.dispatchCommand(action, args);
+      return true;
+    });
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x10131a);
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    this.camera.position.set(0, 1.2, 4);
+    this.camera.lookAt(0, 0.8, 0);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.scene.add(this.pet.group);
+    this.addLights();
+    this.addGround();
+
+    // 默认待机动作
+    this.actions.playById("idle");
+  }
+
+  /** 命令分发：统一处理 action 字符串 */
+  private dispatchCommand(action: string, args: Record<string, unknown>): void {
+    switch (action) {
+      case "dance":
+        this.actions.playById("dance");
+        break;
+      case "music_toggle":
+        if (this.music.isPlaying()) this.music.pause();
+        else if (this.music.currentTrack) this.music.play(this.music.currentTrack);
+        break;
+      case "music_box":
+        // 八音盒模式：由输入驱动旋转
+        this.behavior.state.behavior = "active";
+        break;
+      case "set_quiet":
+        this.behavior.state.behavior = "quiet";
+        this.behavior.state.mood = "calm";
+        break;
+      case "open_menu":
+        usePetStore.getState().setMenuOpen(true);
+        break;
+      case "throw_icons":
+        this.throwIcons();
+        break;
+      case "spin":
+        this.actions.playById("spin");
+        break;
+      default:
+        void args;
+    }
+  }
+
+  /** 播放 Studio 生成的动作（将生成帧转换为动作脚本） */
+  playGenerated(frames: { joint: string; rotation: [number, number, number] }[][], name = "AI 动作"): void {
+    const script: ActionScript = {
+      id: `ai_${Date.now()}`,
+      name,
+      frames: frames.map((poses) => ({
+        poses: poses
+          .map((p) => ({
+            joint: p.joint as JointId,
+            rotation: p.rotation,
+          }))
+          .filter((p) => Object.values(JointId).includes(p.joint)),
+      })),
+      duration: Math.max(1000, frames.length * 250),
+      loops: 1,
+      speed: 1,
+      trigger: "ai",
+    };
+    this.actions.play(script);
+  }
+
+  private addLights(): void {
+    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    const key = new THREE.DirectionalLight(0xffffff, 1.2);
+    key.position.set(2, 4, 3);
+    this.scene.add(ambient, key);
+  }
+
+  private addGround(): void {
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(1.6, 32),
+      new THREE.MeshStandardMaterial({
+        color: 0x232838,
+        transparent: true,
+        opacity: 0.4,
+      }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = 0;
+    this.scene.add(ground);
+  }
+
+  /** 挂载到 DOM 并启动 */
+  mount(el: HTMLElement): void {
+    this.mountEl = el;
+    el.appendChild(this.renderer.domElement);
+    this.resize();
+    this.disposers.push(this.onResize());
+    this.setupInput(el);
+    this.loop();
+  }
+
+  private onResize(): () => void {
+    const handle = () => this.resize();
+    window.addEventListener("resize", handle);
+    return () => window.removeEventListener("resize", handle);
+  }
+
+  private resize(): void {
+    if (!this.mountEl) return;
+    const w = this.mountEl.clientWidth;
+    const h = this.mountEl.clientHeight;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** 输入系统接入 */
+  private setupInput(el: HTMLElement): void {
+    this.input = new InputManager(el);
+    this.input.on((evt) => {
+      const intent = this.parser.parse(evt as never);
+      if (!intent) return;
+
+      // 转命令系统（最高优先级）
+      if (intent.domain === "command") {
+        if (intent.action === "open_menu") this.commands.execute("gesture", "longPress");
+        else if ("key" in evt && typeof evt.key === "string") {
+          this.commands.execute("key", evt.key);
+        } else if ("text" in evt && typeof evt.text === "string") {
+          this.commands.execute("voice", evt.text);
+        }
+        return;
+      }
+
+      // 行为/动作类
+      switch (intent.domain) {
+        case "action":
+          if (intent.action === "dance") this.actions.playById("dance");
+          break;
+        case "music":
+          if (intent.action === "play") {
+            // 无轨道时静默
+            usePetStore.getState().setMusicPlaying(false);
+          }
+          break;
+        case "pet":
+          this.dispatchCommand(intent.action, intent.params);
+          break;
+        case "file":
+          // 本地文件搜索（交由系统模块）
+          usePetStore.getState().setMenuOpen(true);
+          break;
+        default:
+          break;
+      }
+    });
+    this.input.attach();
+    this.disposers.push(() => this.input.dispose());
+  }
+
+  /** 吐图标动画 */
+  private throwIcons(): void {
+    const count = 6;
+    for (let i = 0; i < count; i++) {
+      const icon = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.08, 0.08),
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color().setHSL(Math.random(), 0.8, 0.6),
+        }),
+      );
+      icon.position.set(
+        (Math.random() - 0.5) * 0.2,
+        1.1,
+        (Math.random() - 0.5) * 0.2,
+      );
+      this.scene.add(icon);
+      this.thrownIcons.push(icon);
+    }
+  }
+
+  private updateIcons(dt: number): void {
+    this.throwTimer += dt;
+    this.thrownIcons.forEach((icon) => {
+      icon.position.y += dt * 1.2;
+      icon.rotation.x += dt * 3;
+      icon.rotation.y += dt * 2;
+      // 掉落
+      if (this.throwTimer > 0.2 && icon.position.y > 1.6) {
+        icon.position.y -= dt * 2;
+      }
+    });
+    // 清理落地图标
+    if (this.throwTimer > 3) {
+      this.thrownIcons.forEach((i) => this.scene.remove(i));
+      this.thrownIcons = [];
+      this.throwTimer = 0;
+    }
+  }
+
+  private loop(): void {
+    const dt = this.clock.getDelta();
+    this.behavior.update(dt);
+    this.actions.update(dt);
+    this.musicBox.update(dt);
+    this.updateIcons(dt);
+    this.pet.update(dt);
+    // 同步 store
+    usePetStore.getState().setPetState(this.behavior.state);
+    this.renderer.render(this.scene, this.camera);
+    this.rafId = requestAnimationFrame(() => this.loop());
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.rafId);
+    this.disposers.forEach((d) => d());
+    this.actions.stop();
+    this.music.dispose();
+    this.pet.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
