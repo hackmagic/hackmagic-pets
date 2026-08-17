@@ -27,6 +27,9 @@ export interface PetPalette {
   accent: number;
 }
 
+/** 宠物表情 */
+export type Expression = "normal" | "happy" | "angry" | "sleepy" | "blink" | "excited";
+
 const DEFAULT_PALETTE: PetPalette = {
   body: 0xff6b9d,
   head: 0xff8fb3,
@@ -45,6 +48,13 @@ export class PetModel {
   private materials: THREE.Material[] = [];
   private geoms: THREE.BufferGeometry[] = [];
   private palette: PetPalette;
+
+  // 表情引用
+  private eyeL: THREE.Mesh | null = null;
+  private eyeR: THREE.Mesh | null = null;
+  private mouth: THREE.Mesh | null = null;
+  /** 当前表情 */
+  private expression: Expression = "normal";
 
   constructor(palette: Partial<PetPalette> = {}) {
     this.palette = { ...DEFAULT_PALETTE, ...palette };
@@ -88,7 +98,7 @@ export class PetModel {
     armR.position.set(0.5, 0.55, 0);
     this.setJoint(JointId.ArmR, armR);
 
-    // 眼睛
+    // 眼睛（保存引用供表情系统控制）
     const eyeGeo = new THREE.SphereGeometry(0.05, 12, 12);
     const eyeMat = this.mat(accent);
     const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
@@ -96,10 +106,13 @@ export class PetModel {
     const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
     eyeR.position.set(0.1, 1.02, 0.26);
     this.group.add(eyeL, eyeR);
+    this.eyeL = eyeL;
+    this.eyeR = eyeR;
 
-    // 嘴
+    // 嘴（保存引用供表情系统控制）
     const mouth = this.mesh(new THREE.SphereGeometry(0.03, 8, 8), accent);
     mouth.position.set(0, 0.9, 0.29);
+    this.mouth = mouth;
   }
 
   private mesh(geo: THREE.BufferGeometry, color: number): THREE.Mesh {
@@ -149,6 +162,94 @@ export class PetModel {
     if (!j) return;
     j.mesh.rotation.copy(j.baseRotation);
     j.mesh.position.copy(j.basePosition);
+  }
+
+  /** 更换皮肤（多宠物切换）：按 palette 更新各关节材料颜色 */
+  setSkin(palette: Partial<PetPalette>): void {
+    this.palette = { ...this.palette, ...palette };
+    const { body, head, ear, tail } = this.palette;
+    const recolor = (id: JointId, color: number) => {
+      const j = this.joints.get(id);
+      if (!j) return;
+      const mat = j.mesh.material as THREE.MeshStandardMaterial;
+      if (mat) mat.color.setHex(color);
+    };
+    recolor(JointId.Body, body);
+    recolor(JointId.Head, head);
+    recolor(JointId.ArmL, head);
+    recolor(JointId.ArmR, head);
+    recolor(JointId.EarL, ear);
+    recolor(JointId.EarR, ear);
+    recolor(JointId.Tail, tail);
+  }
+
+  /** 当前 palette */
+  getPalette(): PetPalette {
+    return { ...this.palette };
+  }
+
+  /**
+   * 设置宠物表情（眼睛/嘴的形态变化）
+   * - happy: 眯眼微笑（眼睛缩小 + 上移）
+   * - angry: 皱眉（眼睛放大 + 嘴下移）
+   * - sleepy: 半闭眼（眼睛压扁）
+   * - blink: 眨眼（眼睛几乎闭合）
+   * - excited: 大眼睛
+   */
+  setExpression(expr: Expression): void {
+    this.expression = expr;
+    const el = this.eyeL;
+    const er = this.eyeR;
+    const mo = this.mouth;
+    if (!el || !er || !mo) return;
+
+    // 重置
+    el.scale.set(1, 1, 1);
+    er.scale.set(1, 1, 1);
+    el.position.set(-0.1, 1.02, 0.26);
+    er.position.set(0.1, 1.02, 0.26);
+    mo.position.set(0, 0.9, 0.29);
+    mo.scale.set(1, 1, 1);
+
+    switch (expr) {
+      case "happy":
+        // 眯眼微笑：眼睛压扁
+        el.scale.set(1.2, 0.4, 1);
+        er.scale.set(1.2, 0.4, 1);
+        mo.scale.set(1.6, 0.6, 1);
+        break;
+      case "angry":
+        // 瞪眼：眼睛放大上移
+        el.scale.set(1.3, 1.3, 1);
+        er.scale.set(1.3, 1.3, 1);
+        el.position.y = 1.05;
+        er.position.y = 1.05;
+        mo.position.y = 0.88;
+        mo.scale.set(1.4, 0.8, 1);
+        break;
+      case "sleepy":
+        // 半闭眼
+        el.scale.set(1, 0.35, 1);
+        er.scale.set(1, 0.35, 1);
+        break;
+      case "blink":
+        // 眨眼
+        el.scale.set(1, 0.1, 1);
+        er.scale.set(1, 0.1, 1);
+        break;
+      case "excited":
+        // 大眼睛
+        el.scale.set(1.5, 1.5, 1);
+        er.scale.set(1.5, 1.5, 1);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** 当前表情 */
+  getExpression(): Expression {
+    return this.expression;
   }
 
   /** 访问关节网格（供动作系统使用） */

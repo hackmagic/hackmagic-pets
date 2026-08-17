@@ -13,6 +13,8 @@ interface PetStoreState {
   bindMode: BindMode;
   quietMode: boolean;
   menuOpen: boolean;
+  // 动作调节（图形化调节器）
+  tweaks: { amplitude: number; speed: number };
   // actions
   setPetState: (s: Partial<PetState>) => void;
   setCurrentAction: (a: string | null) => void;
@@ -22,6 +24,7 @@ interface PetStoreState {
   setBindMode: (m: BindMode) => void;
   setQuietMode: (q: boolean) => void;
   setMenuOpen: (o: boolean) => void;
+  setTweaks: (t: Partial<{ amplitude: number; speed: number }>) => void;
 }
 
 export const usePetStore = create<PetStoreState>((set) => ({
@@ -33,6 +36,10 @@ export const usePetStore = create<PetStoreState>((set) => ({
     trust: 0,
     mischief: 0,
     eatingIcon: false,
+    careNeeded: false,
+    level: 1,
+    interactions: 0,
+    satiety: 80,
   },
   currentAction: null,
   currentTrack: null,
@@ -41,6 +48,7 @@ export const usePetStore = create<PetStoreState>((set) => ({
   bindMode: "dynamic",
   quietMode: false,
   menuOpen: false,
+  tweaks: { amplitude: 1, speed: 1 },
   setPetState: (s) => set((st) => ({ petState: { ...st.petState, ...s } })),
   setCurrentAction: (a) => set({ currentAction: a }),
   setTrack: (t) => set({ currentTrack: t }),
@@ -49,4 +57,6 @@ export const usePetStore = create<PetStoreState>((set) => ({
   setBindMode: (m) => set({ bindMode: m }),
   setQuietMode: (q) => set({ quietMode: q }),
   setMenuOpen: (o) => set({ menuOpen: o }),
+  setTweaks: (t) =>
+    set((st) => ({ tweaks: { ...st.tweaks, ...t } })),
 }));

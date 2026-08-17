@@ -27,6 +27,10 @@ class StudioEngine:
         self.validator = AssetValidator()
         self._library: dict[str, dict[str, Any]] = {}
 
+    def _get_llm(self):
+        """获取 LLM provider（测试/内部使用）。"""
+        return get_registry().get("llm")
+
     def parse_intent(self, text: str) -> dict[str, Any]:
         """需求解析：优先用线上 LLM，缺失时规则降级。"""
         llm = get_registry().get("llm")

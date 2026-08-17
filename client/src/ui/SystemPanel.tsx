@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { LocalSearch, SearchResult } from "../system/LocalSearch";
 import { SecurityMonitor, SecurityAlert } from "../system/SecurityMonitor";
 import { ConfigSystem } from "../system/ConfigSystem";
@@ -7,11 +8,11 @@ interface SystemPanelProps {
   search: LocalSearch;
   security: SecurityMonitor;
   config: ConfigSystem;
-  t: (key: string) => string;
 }
 
 /** 系统面板：本地文件搜索 + 安全监控 + 配置 */
-export function SystemPanel({ search, security, config, t }: SystemPanelProps) {
+export function SystemPanel({ search, security, config }: SystemPanelProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -72,15 +73,15 @@ export function SystemPanel({ search, security, config, t }: SystemPanelProps) {
 
             {/* 本地搜索 */}
             <section className="sys-sec">
-              <div className="sec-title">🔍 本地文件搜索</div>
+              <div className="sec-title">🔍 {t("sys.search")}</div>
               <div className="sec-row">
                 <button className="cb-btn sec-btn" onClick={handleScan}>
-                  {scanned ? "重新扫描" : "选择文件夹扫描"}
+                  {scanned ? t("sys.rescan") : t("sys.scan")}
                 </button>
                 {scanned && (
                   <input
                     className="sec-input"
-                    placeholder="搜索文件..."
+                    placeholder={t("sys.searchPlaceholder")}
                     value={query}
                     onChange={(e) => handleSearch(e.target.value)}
                   />
@@ -97,14 +98,14 @@ export function SystemPanel({ search, security, config, t }: SystemPanelProps) {
                 </ul>
               )}
               {scanned && query && results.length === 0 && (
-                <div className="sec-empty">未找到匹配文件</div>
+                <div className="sec-empty">{t("sys.notFound")}</div>
               )}
             </section>
 
             {/* 安全监控 */}
             <section className="sys-sec">
               <div className="sec-title">
-                🛡 安全监控
+                🛡 {t("sys.security")}
                 <button className="cb-btn sec-toggle" onClick={toggleMonitor}>
                   {monitorOn ? "ON" : "OFF"}
                 </button>
@@ -118,22 +119,22 @@ export function SystemPanel({ search, security, config, t }: SystemPanelProps) {
                   ))}
                 </ul>
               ) : (
-                <div className="sec-empty">暂无安全告警</div>
+                <div className="sec-empty">{t("sys.noAlert")}</div>
               )}
             </section>
 
             {/* 配置 */}
             <section className="sys-sec">
-              <div className="sec-title">⚙ 配置</div>
+              <div className="sec-title">⚙ {t("sys.config")}</div>
               <div className="sec-row">
                 <button className="cb-btn sec-btn" onClick={() => config.reset()}>
-                  重置配置
+                  {t("sys.reset")}
                 </button>
                 <button
                   className="cb-btn sec-btn"
                   onClick={() => navigator.clipboard.writeText(config.export())}
                 >
-                  导出 JSON
+                  {t("sys.export")}
                 </button>
               </div>
             </section>

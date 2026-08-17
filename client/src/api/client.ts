@@ -27,9 +27,67 @@ export interface User {
   role: string;
 }
 
+const TOKEN_KEY = "hackmagic_pets_token";
+const USER_KEY = "hackmagic_pets_user";
+
+function safeGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignore */
+  }
+}
+
+function safeRemove(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+
 export class ApiClient {
   token: string | null = null;
   user: User | null = null;
+
+  constructor() {
+    // 恢复登录态（刷新不丢失）
+    this.token = safeGet(TOKEN_KEY);
+    const u = safeGet(USER_KEY);
+    if (u) {
+      try {
+        this.user = JSON.parse(u) as User;
+      } catch {
+        this.user = null;
+      }
+    }
+  }
+
+  /** 是否已登录 */
+  get isLoggedIn(): boolean {
+    return Boolean(this.token);
+  }
+
+  /** 登出 */
+  logout(): void {
+    this.token = null;
+    this.user = null;
+    safeRemove(TOKEN_KEY);
+    safeRemove(USER_KEY);
+  }
+
+  private persist(): void {
+    if (this.token) safeSet(TOKEN_KEY, this.token);
+    if (this.user) safeSet(USER_KEY, JSON.stringify(this.user));
+  }
 
   private async request<T>(
     path: string,
@@ -66,6 +124,7 @@ export class ApiClient {
     );
     this.token = r.token;
     this.user = r.user;
+    this.persist();
     return r.user;
   }
 
@@ -77,6 +136,7 @@ export class ApiClient {
     );
     this.token = r.token;
     this.user = r.user;
+    this.persist();
     return r.user;
   }
 
@@ -109,6 +169,108 @@ export class ApiClient {
   async myItems(): Promise<StoreItem[]> {
     const r = await this.request<{ items: StoreItem[] }>("/api/store/mine");
     return r.items;
+  }
+
+  // ===== 宠物云记忆/云同步 =====
+
+  /** 保存宠物档案 */
+  async savePetProfile(profile: Record<string, unknown>): Promise<void> {
+    await this.request("/api/pet/profile", "POST", profile);
+  }
+
+  /** 读取宠物档案 */
+  async getPetProfile(): Promise<Record<string, unknown> | null> {
+    try {
+      return await this.request("/api/pet/profile", "GET");
+    } catch {
+      return null;
+    }
+  }
+
+  /** 同步宠物状态 */
+  async syncPetState(state: Record<string, unknown>): Promise<void> {
+    await this.request("/api/pet/sync", "POST", state);
+  }
+
+  /** 保存一条宠物记忆 */
+  async savePetMemory(memory: {
+    memory_type: string;
+    content: string;
+    importance?: number;
+  }): Promise<void> {
+    await this.request("/api/pet/memories", "POST", memory);
+  }
+
+  /** 读取宠物记忆 */
+  async getPetMemories(): Promise<Record<string, unknown>[]> {
+    try {
+      const r = await this.request<{ memories: Record<string, unknown>[] }>(
+        "/api/pet/memories",
+        "GET",
+      );
+      return r.memories ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 创建数字遗产 */
+  async createLegacy(petName?: string): Promise<Record<string, unknown> | null> {
+    try {
+      return await this.request("/api/pet/legacy", "POST", { pet_name: petName ?? "" });
+    } catch {
+      return null;
+    }
+  }
+
+  // ===== 商店评论/评分 =====
+
+  /** 发表评论 */
+  async createReview(assetId: string, rating: number, content: string): Promise<void> {
+    await this.request(`/api/store/${assetId}/review`, "POST", { rating, content });
+  }
+
+  /** 查询评论 */
+  async listReviews(assetId: string): Promise<Record<string, unknown>[]> {
+    try {
+      const r = await this.request<{ reviews: Record<string, unknown>[] }>(
+        `/api/store/${assetId}/reviews`,
+        "GET",
+      );
+      return r.reviews ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 查询评分 */
+  async getRating(assetId: string): Promise<{ average: number; count: number }> {
+    try {
+      return await this.request(`/api/store/${assetId}/rating`, "GET");
+    } catch {
+      return { average: 0, count: 0 };
+    }
+  }
+
+  // ===== 收藏 =====
+
+  /** 收藏/取消收藏（切换），返回切换后的状态 */
+  async toggleFavorite(assetId: string): Promise<boolean> {
+    const r = await this.request<{ favorited: boolean }>(
+      `/api/store/${assetId}/favorite`,
+      "POST",
+    );
+    return r.favorited;
+  }
+
+  /** 我的收藏列表 */
+  async myFavorites(): Promise<StoreItem[]> {
+    try {
+      const r = await this.request<{ items: StoreItem[] }>("/api/store/favorites");
+      return r.items ?? [];
+    } catch {
+      return [];
+    }
   }
 }
 

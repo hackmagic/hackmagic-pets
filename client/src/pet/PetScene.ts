@@ -8,6 +8,9 @@ import { InputParser } from "../input/InputParser";
 import { CommandSystem } from "../command/CommandSystem";
 import { MusicEngine } from "../music/MusicEngine";
 import { MusicBox } from "../music/MusicBox";
+import { PetActionLog } from "../system/PetActionLog";
+import { PetDialogue, type DialogueTrigger } from "./PetDialogue";
+import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
 
 /**
@@ -22,6 +25,11 @@ export class PetScene {
   readonly musicBox: MusicBox;
   readonly commands: CommandSystem;
   readonly parser: InputParser;
+  readonly actionLog: PetActionLog;
+  readonly dialogue: PetDialogue;
+  /** 语音朗读（对话/关怀） */
+  private voiceEnabled = false;
+  private tts: LocalTTS | null = null;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -44,11 +52,44 @@ export class PetScene {
     this.musicBox = new MusicBox(this.music);
     this.commands = new CommandSystem();
     this.parser = new InputParser();
+    this.actionLog = new PetActionLog();
+    this.dialogue = new PetDialogue();
+    this.tts = new LocalTTS();
 
     // 绑定命令执行器
     this.commands.setExecutor((action, args) => {
       this.dispatchCommand(action, args);
       return true;
+    });
+
+    // 绑定命令中断处理器：按策略暂停/停止当前动作
+    this.commands.setInterruptHandler((cmd, _ctx) => {
+      const p = cmd.interrupt;
+      if (p.mode === "stop") {
+        // 按类型或状态停止
+        if (p.by === "type" && p.types) {
+          this.actions.stopByTypes(p.types);
+        } else if (p.by === "state" && p.states) {
+          this.actions.stopAll();
+        } else if (p.by === "all") {
+          this.actions.stopAll();
+        }
+      } else if (p.mode === "pause") {
+        this.actions.pause();
+      }
+    });
+
+    // 连接行为事件：偷吃图标时吐出一串图标；主动关怀时显示气泡 + 记录日志
+    this.behavior.onEvent({
+      onEatIcon: () => {
+        this.throwIcons();
+        this.actionLog.log("eat_icon", "pet", "宠物偷吃了一个图标");
+      },
+      onCareReminder: (text) => {
+        this.showBubble(text);
+        this.actionLog.log("care", "pet", text);
+      },
+      onLevelUp: (level) => this.logLevelUp(level),
     });
 
     this.scene = new THREE.Scene();
@@ -72,31 +113,91 @@ export class PetScene {
     switch (action) {
       case "dance":
         this.actions.playById("dance");
+        this.actionLog.log("dance", "user", "宠物开始跳舞");
         break;
       case "music_toggle":
-        if (this.music.isPlaying()) this.music.pause();
-        else if (this.music.currentTrack) this.music.play(this.music.currentTrack);
+        if (this.music.isPlaying()) {
+          this.music.pause();
+          this.actionLog.log("music", "user", "暂停音乐");
+        } else if (this.music.currentTrack) {
+          this.music.play(this.music.currentTrack);
+          this.actionLog.log("music", "user", "播放音乐");
+        }
         break;
       case "music_box":
         // 八音盒模式：由输入驱动旋转
         this.behavior.state.behavior = "active";
+        this.actionLog.log("music", "user", "进入八音盒模式");
         break;
       case "set_quiet":
         this.behavior.state.behavior = "quiet";
         this.behavior.state.mood = "calm";
+        this.actionLog.log("quiet", "user", "宠物进入安静模式");
         break;
       case "open_menu":
         usePetStore.getState().setMenuOpen(true);
         break;
       case "throw_icons":
         this.throwIcons();
+        this.actionLog.log("throw_icons", "user", "宠物吐出一串彩色图标");
+        break;
+      case "set_mischief":
+        // 进入调皮捣蛋模式
+        this.behavior.state.behavior = "mischief";
+        this.behavior.state.mischief = 100;
+        this.throwIcons();
+        this.actionLog.log("mischief", "user", "宠物进入调皮捣蛋模式");
         break;
       case "spin":
         this.actions.playById("spin");
+        this.actionLog.log("play", "user", "宠物转圈圈");
+        break;
+      case "greet":
+        this.say("greeting");
+        break;
+      case "sleep":
+        this.behavior.state.mood = "sleepy";
+        this.behavior.state.behavior = "quiet";
+        this.actionLog.log("speak", "pet", "宠物睡着了 Zzz...");
+        this.showBubble("Zzz... 😴");
+        break;
+      case "jump":
+        this.actions.playById("jump");
+        this.actionLog.log("play", "user", "宠物跳了一下");
+        break;
+      case "clear_icons":
+        this.clearIcons();
+        break;
+      case "feed":
+        this.behavior.feed();
+        this.actionLog.log("play", "user", "给宠物喂食");
+        this.say("excited");
+        break;
+      case "pat":
+        this.behavior.pat();
+        this.actionLog.log("play", "user", "抚摸宠物");
+        this.say("click");
         break;
       default:
         void args;
     }
+  }
+
+  /** 记录成长升级日志 */
+  logLevelUp(level: number): void {
+    this.actionLog.log("level_up", "system", `宠物成长到 Lv.${level}`);
+  }
+
+  /** 更换宠物皮肤（多宠物切换） */
+  setSkin(colors: { body: string; head: string; ear: string; tail: string; accent: string }): void {
+    const hex = (c: string) => Number.parseInt(c.replace("#", ""), 16) || 0xff6b9d;
+    this.pet.setSkin({
+      body: hex(colors.body),
+      head: hex(colors.head),
+      ear: hex(colors.ear),
+      tail: hex(colors.tail),
+      accent: hex(colors.accent),
+    });
   }
 
   /** 播放 Studio 生成的动作（将生成帧转换为动作脚本） */
@@ -149,6 +250,8 @@ export class PetScene {
     this.disposers.push(this.onResize());
     this.setupInput(el);
     this.loop();
+    // 首次挂载：宠物打招呼
+    setTimeout(() => this.greet(), 800);
   }
 
   private onResize(): () => void {
@@ -170,6 +273,15 @@ export class PetScene {
   private setupInput(el: HTMLElement): void {
     this.input = new InputManager(el);
     this.input.on((evt) => {
+      // 宠物对话回应：根据手势触发
+      const g = (evt as { gesture?: string }).gesture;
+      if (g === "click") this.say("click");
+      else if (g === "doubleClick") {
+        this.say("doubleClick");
+        this.actions.playById("spin");
+      } else if (g === "drag") this.say("drag");
+      else if (g === "flick") this.say("flick");
+
       const intent = this.parser.parse(evt as never);
       if (!intent) return;
 
@@ -230,6 +342,38 @@ export class PetScene {
     }
   }
 
+  /** 显示宠物气泡（主动关怀等文字） */
+  private showBubble(text: string): void {
+    if (!this.mountEl) return;
+    const bubble = document.createElement("div");
+    bubble.className = "pet-bubble";
+    bubble.textContent = text;
+    this.mountEl.appendChild(bubble);
+    setTimeout(() => bubble.remove(), 4000);
+  }
+
+  /** 开启/关闭宠物语音朗读 */
+  setVoiceEnabled(enabled: boolean): void {
+    this.voiceEnabled = enabled;
+  }
+
+  /** 宠物说话：气泡 + 可选语音朗读 */
+  say(trigger: DialogueTrigger): void {
+    const text = this.dialogue.respond(trigger);
+    this.showBubble(text);
+    // 语音朗读（若开启且浏览器支持）
+    if (this.voiceEnabled && this.tts?.supported) {
+      void this.tts.speak(text);
+    }
+    // 记录日志
+    this.actionLog.log("speak", "pet", text);
+  }
+
+  /** 宠物主动打招呼（首次挂载） */
+  greet(): void {
+    this.say("greeting");
+  }
+
   private updateIcons(dt: number): void {
     this.throwTimer += dt;
     this.thrownIcons.forEach((icon) => {
@@ -249,10 +393,20 @@ export class PetScene {
     }
   }
 
+  /** 清空所有吐出的图标 */
+  clearIcons(): void {
+    this.thrownIcons.forEach((i) => this.scene.remove(i));
+    this.thrownIcons = [];
+    this.throwTimer = 0;
+    this.actionLog.log("throw_icons", "system", "清空了图标");
+  }
+
   private loop(): void {
     const dt = this.clock.getDelta();
     this.behavior.update(dt);
     this.actions.update(dt);
+    // 八音盒联动：宠物旋转角度驱动音乐速率（转得越快音乐越快）
+    this.musicBox.drive(this.pet.group.rotation.y);
     this.musicBox.update(dt);
     this.updateIcons(dt);
     this.pet.update(dt);
@@ -268,6 +422,7 @@ export class PetScene {
     this.actions.stop();
     this.music.dispose();
     this.pet.dispose();
+    this.tts?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

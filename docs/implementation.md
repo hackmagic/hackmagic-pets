@@ -16,7 +16,7 @@
 | 八音盒联动 | ✅ 已实现 | `client/src/music/MusicBox.ts` |
 | 输入采集/解析 | ✅ 已实现 | `client/src/input/*` |
 | 快速命令系统 | ✅ 已实现 | `client/src/command/*` |
-| 多国 UI/语言适配 | ✅ 已实现 | `client/src/i18n/*` |
+| 多国 UI/语言适配 | ✅ 已实现（标准 i18next，9 语言） | `client/src/i18n/*` + `client/src/locales/*` |
 | 语音识别 | ✅ 已实现 | `client/src/voice/*` |
 | 本地文件搜索 | ✅ 已实现 | `client/src/system/LocalSearch.ts` |
 | 安全监控 | ✅ 已实现 | `client/src/system/SecurityMonitor.ts` |
@@ -40,6 +40,38 @@
 | 生成动作实时播放 | ✅ 已实现 | `client/src/pet/PetScene.ts` |
 | 商店系统（发布/审核/购买/下载/分成） | ✅ 已实现 | `server/src/routes/store.rs` |
 | 客户端商店 UI + API 客户端 | ✅ 已实现 | `client/src/ui/StorePanel.tsx`, `client/src/api/*` |
+| Redis 缓存/会话 | ✅ 已接入 | `server/src/cache.rs`（可配置+降级） |
+| NATS 异步任务 | ✅ 已接入 | `server/src/messaging.rs`（可配置+降级） |
+| S3 对象存储 + CDN | ✅ 已接入 | `server/src/storage.rs`（可配置+降级） |
+| 支付渠道（微信/支付宝/Stripe） | ✅ 已接入 | `server/src/payment.rs`（配置即启用） |
+| Prometheus 监控 | ✅ 已接入 | `server/src/monitor.rs`（`/metrics`） |
+| Repository 持久化层（PG+内存降级） | ✅ 已接入 | `server/src/repo.rs` |
+| Redis 商店列表缓存 | ✅ 已消费 | `server/src/routes/store.rs` |
+| NATS 任务异步化 | ✅ 已消费 | `server/src/worker.rs` + `routes/tasks.rs` |
+| S3 资产包存储 | ✅ 已消费 | `server/src/routes/store.rs` |
+| 支付 webhook | ✅ 已接入 | `server/src/routes/webhook.rs` |
+| 限流中间件 | ✅ 已接入 | `server/src/rate_limit.rs` |
+| 宠物云记忆/云同步 | ✅ 已接入 | `server/src/routes/pet_memory.rs` |
+| 命令中断策略 | ✅ 已实现 | `client/src/command/CommandSystem.ts` |
+| 动作图形化调节器 | ✅ 已实现 | `client/src/ui/ActionTweakPanel.tsx` |
+| 音乐 reverb/淡入淡出/loop | ✅ 已实现 | `client/src/music/MusicEngine.ts` |
+| Studio 一键发布商店 | ✅ 已实现 | `client/src/studio/StudioPanel.tsx` |
+| AI 多提供商接入层 | ✅ 已升级 | `ai-service/app/providers/config.py` |
+| text-to-3D 建模 | ✅ 已实现 | `ai-service/app/providers/online_3d.py` |
+| 数字遗产（打包/导入） | ✅ 已实现 | `server/src/routes/pet_memory.rs` |
+| 多宠物切换 + 成长 | ✅ 已实现 | `client/src/ui/PetSelector.tsx` + `PetBehavior.ts` |
+| 可观测性（会话/链路/跨度） | ✅ 已实现 | `ai-service/app/quality/observability.py` |
+| 宠物对话系统 | ✅ 已实现 | `client/src/pet/PetDialogue.ts`（互动回应+语音朗读） |
+| 宠物云同步客户端 | ✅ 已实现 | `client/src/system/CloudSync.ts`（状态/记忆上传） |
+| 商店皮肤应用到宠物 | ✅ 已实现 | `client/src/App.tsx`（下载换肤） |
+| 新命令（打招呼/睡觉/跳跃/清理） | ✅ 已实现 | `client/src/command/CommandSystem.ts` |
+| 订单退款/取消/详情/超时 | ✅ 已实现 | `server/src/routes/orders.rs` |
+| 文件上传接口 | ✅ 已实现 | `server/src/routes/upload.rs`（对象存储） |
+| 宠物表情系统 | ✅ 已实现 | `client/src/pet/PetModel.ts`（情绪→表情+眨眼） |
+| 商店评论/评分 | ✅ 已实现 | `server/src/routes/reviews.rs` + `client/src/ui/StorePanel.tsx` |
+| 商店收藏/点赞 | ✅ 已实现 | `server/src/routes/favorites.rs` |
+| 用户设置页 | ✅ 已实现 | `client/src/ui/SettingsPanel.tsx` |
+| 宠物养成（喂食/抚摸/饱食度） | ✅ 已实现 | `client/src/pet/PetBehavior.ts` |
 
 ---
 
@@ -95,6 +127,18 @@ uvicorn app.main:app --reload --port 8001
 | POST | `/api/admin/store/:id/reject` | 审核驳回 | JWT+Admin |
 | GET | `/api/admin/store/pending` | 待审核列表 | JWT+Admin |
 | GET | `/api/admin/settlements` | 分成结算总览 | JWT+Admin |
+| POST | `/api/tasks/ai-generate` | 提交 AI 生成任务（异步） | JWT |
+| GET | `/api/tasks/:id` | 查询任务状态 | JWT |
+| POST | `/api/webhook/payment` | 支付回调 | 渠道签名 |
+| POST | `/api/pay/mock/:order_no/notify` | Mock 支付通知 | - |
+| GET/POST | `/api/pet/profile` | 宠物云档案 | JWT |
+| GET/POST | `/api/pet/memories` | 宠物云记忆 | JWT |
+| POST | `/api/pet/sync` | 宠物状态云同步 | JWT |
+| GET | `/api/orders/:id` | 订单详情 | JWT |
+| POST | `/api/orders/:id/refund` | 退款（收回授权） | JWT |
+| POST | `/api/orders/:id/cancel` | 取消未支付订单 | JWT |
+| POST | `/api/admin/orders/expire` | 超时关闭未支付订单 | JWT+Admin |
+| POST | `/api/upload` | 文件上传（模型/皮肤/音频/动作/包） | JWT |
 
 ### 预置账号
 - **管理员**：`admin@hackmagic.com` / `admin123`（用于审核/管理后台）
@@ -114,19 +158,33 @@ uvicorn app.main:app --reload --port 8001
 | POST | `/ai/parse/image` | 图像解析 |
 | POST | `/ai/parse/video` | 视频解析 |
 | GET | `/ai/health` | 健康检查 |
+| POST | `/ai/model-generate` | AI 建模（text-to-3D，走真实 provider） |
+| GET | `/observability/summary` | 可观测性汇总 |
+| GET | `/observability/sessions` | 会话列表 |
+| GET | `/observability/traces/:id` | 链路查询 |
+| POST | `/observability/record` | 记录 Span 追踪 |
+| GET | `/observability/export` | 导出全部追踪 |
 
 ### 第三方线上模型配置（环境变量）
 所有 AI 能力通过 OpenAI 兼容接口接入第三方线上模型，支持任意兼容提供商。
 
 | 环境变量 | 默认值 | 说明 |
 |----------|--------|------|
-| `AI_BASE_URL` | `https://api.openai.com/v1` | API 基地址（可指向硅基流动/智谱/通义等） |
+| `AI_PROVIDER` | `openai` | 提供商标识（openai/siliconflow/zhipu/dashscope） |
+| `AI_BASE_URL` | 按提供商 | API 基地址（可自定义覆盖） |
 | `AI_API_KEY` | 空 | API Key（配置后激活线上模型） |
-| `AI_IMAGE_MODEL` | `gpt-image-1` | 生图模型 |
-| `AI_TTS_MODEL` | `tts-1` | 语音合成模型 |
-| `AI_ASR_MODEL` | `whisper-1` | 语音识别模型 |
-| `AI_LLM_MODEL` | `gpt-4o-mini` | 需求解析/交互生成 |
-| `AI_VISION_MODEL` | `gpt-4o-mini` | 视频/图像解析 |
+| `AI_IMAGE_MODEL` | 按提供商 | 生图模型 |
+| `AI_TTS_MODEL` | 按提供商 | 语音合成模型 |
+| `AI_ASR_MODEL` | 按提供商 | 语音识别模型 |
+| `AI_LLM_MODEL` | 按提供商 | 需求解析/交互生成 |
+| `AI_VISION_MODEL` | 按提供商 | 视频/图像解析 |
+| `AI_3D_MODEL` | 按提供商 | 3D 建模模型 |
+
+内置提供商预设（一键切换）：
+- `openai`：OpenAI 官方
+- `siliconflow`：硅基流动
+- `zhipu`：智谱
+- `dashscope`：通义千问
 
 > 未配置 `AI_API_KEY` 时，各能力自动降级为本地规则/合成方案，服务始终可用。
 

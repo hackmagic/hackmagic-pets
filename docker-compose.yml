@@ -1,0 +1,130 @@
+# hackmagic-pets 开发/生产环境编排
+# 用法：docker compose up -d
+# 基础依赖：PostgreSQL + Redis + NATS
+# 服务：server (Rust) + ai-service (Python)
+
+version: "3.8"
+
+services:
+  # ===== 数据库 =====
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: pets-postgres
+    environment:
+      POSTGRES_USER: pets
+      POSTGRES_PASSWORD: pets
+      POSTGRES_DB: hackmagic_pets
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./server/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pets"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ===== 缓存/会话 =====
+  redis:
+    image: redis:7-alpine
+    container_name: pets-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+
+  # ===== 消息队列 =====
+  nats:
+    image: nats:2-alpine
+    container_name: pets-nats
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  # ===== 对象存储（S3 兼容，演示用 MinIO）=====
+  minio:
+    image: minio/minio
+    container_name: pets-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  # ===== Rust 核心服务 =====
+  server:
+    build: ./server
+    container_name: pets-server
+    environment:
+      APP_ENV: dev
+      DATABASE_URL: postgres://pets:pets@postgres:5432/hackmagic_pets
+      REDIS_URL: redis://redis:6379
+      NATS_URL: nats://nats:4222
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: hackmagic-pets
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  # ===== Python AI 微服务 =====
+  ai-service:
+    build: ./ai-service
+    container_name: pets-ai
+    environment:
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_API_KEY: ${AI_API_KEY:-}
+    ports:
+      - "8001:8001"
+    depends_on:
+      - server
+    restart: unless-stopped
+
+  # ===== 监控 =====
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: pets-prometheus
+    volumes:
+      - ./server/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./server/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - server
+      - ai-service
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: pets-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin123
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./server/monitoring/grafana-dashboard.json:/etc/grafana/provisioning/dashboards/pets.json:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  promdata:
+  grafanadata:

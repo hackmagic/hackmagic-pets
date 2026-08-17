@@ -17,6 +17,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/orders", get(list_orders))
         .route("/api/orders", post(create_order))
+        .route("/api/orders/:id", get(order_detail))
+        .route("/api/orders/:id/refund", post(refund_order))
+        .route("/api/orders/:id/cancel", post(cancel_order))
+        .route("/api/admin/orders/expire", post(expire_pending))
 }
 
 #[derive(Debug, Deserialize)]
@@ -44,12 +48,35 @@ async fn create_order(
     // 解析商品，计算金额
     let (item, amount, plan) = parse_item(&req.item, req.amount)?;
 
+    let order_id = Uuid::new_v4().to_string();
+    // 调用支付服务（模拟渠道立即成功；真实渠道返回支付地址）
+    let payment_result = {
+        let payment = state
+            .payment
+            .clone()
+            .unwrap_or_else(|| std::sync::Arc::new(crate::payment::PaymentService::from_env()));
+        payment
+            .create_payment(&crate::payment::PaymentRequest {
+                order_no: order_id.clone(),
+                amount,
+                subject: item.clone(),
+                currency: "CNY".to_string(),
+            })
+            .await
+    };
+
+    let order_status = if payment_result.paid {
+        OrderStatus::Paid
+    } else {
+        OrderStatus::Pending
+    };
+
     let order = Order {
-        id: Uuid::new_v4().to_string(),
+        id: order_id.clone(),
         user_id: auth.id.clone(),
         item: item.clone(),
         amount,
-        status: OrderStatus::Paid, // 演示：模拟支付成功
+        status: order_status,
         created_at: Utc::now().timestamp(),
     };
 
@@ -59,16 +86,21 @@ async fn create_order(
     }
 
     // 支付成功后发放授权
-    grant_after_payment(&state, &auth.id, &item, plan)?;
+    if payment_result.paid {
+        grant_after_payment(&state, &auth.id, &item, plan)?;
+        crate::monitor::inc_order();
+    }
 
     Ok(Json(json!({
         "order": OrderResponse {
             id: order.id,
             item: order.item,
             amount: order.amount,
-            status: "paid".to_string(),
+            status: if payment_result.paid { "paid".to_string() } else { "pending".to_string() },
         },
-        "message": "支付成功，已发放授权",
+        "pay_url": payment_result.pay_url,
+        "provider": payment_result.provider,
+        "message": if payment_result.paid { "支付成功，已发放授权" } else { "待支付" },
     })))
 }
 
@@ -80,6 +112,105 @@ async fn list_orders(
     let orders = state.orders.lock().unwrap();
     let mine: Vec<&Order> = orders.values().filter(|o| o.user_id == auth.id).collect();
     Ok(Json(json!({ "count": mine.len(), "orders": mine })))
+}
+
+/// 订单详情
+async fn order_detail(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult<Json<Value>> {
+    let orders = state.orders.lock().unwrap();
+    let order = orders
+        .get(&id)
+        .cloned()
+        .ok_or(ApiError::NotFound)?;
+    if order.user_id != auth.id && !auth.is_admin() {
+        return Err(ApiError::Forbidden("无权查看该订单".to_string()));
+    }
+    Ok(Json(json!({ "order": order })))
+}
+
+/// 取消未支付订单
+async fn cancel_order(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult<Json<Value>> {
+    let mut orders = state.orders.lock().unwrap();
+    let order = orders.get_mut(&id).ok_or(ApiError::NotFound)?;
+    if order.user_id != auth.id && !auth.is_admin() {
+        return Err(ApiError::Forbidden("无权操作该订单".to_string()));
+    }
+    if order.status == OrderStatus::Paid {
+        return Err(ApiError::BadRequest("已支付订单请走退款".to_string()));
+    }
+    order.status = OrderStatus::Cancelled;
+    Ok(Json(json!({ "message": "订单已取消", "order_id": id })))
+}
+
+/// 退款：撤销订单状态 + 收回授权
+async fn refund_order(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult<Json<Value>> {
+    let mut orders = state.orders.lock().unwrap();
+    let order = orders.get_mut(&id).ok_or(ApiError::NotFound)?;
+    if order.user_id != auth.id && !auth.is_admin() {
+        return Err(ApiError::Forbidden("无权操作该订单".to_string()));
+    }
+    if order.status != OrderStatus::Paid {
+        return Err(ApiError::BadRequest("仅已支付订单可退款".to_string()));
+    }
+    // 标记退款
+    order.status = OrderStatus::Refunded;
+    let refunded_amount = order.amount;
+
+    // 收回授权：按商品项匹配授权
+    let user_id = order.user_id.clone();
+    let item = order.item.clone();
+    drop(orders);
+
+    let mut licenses = state.licenses.lock().unwrap();
+    let asset_ids: Vec<String> = if item.contains("VIP") {
+        // VIP 退款：收回该用户全部资产授权
+        let assets = state.assets.lock().unwrap();
+        assets
+            .values()
+            .map(|a| a.id.clone())
+            .collect()
+    } else if let Some(id) = item.strip_prefix("购买资源 ") {
+        vec![id.to_string()]
+    } else {
+        vec![]
+    };
+    for aid in &asset_ids {
+        licenses.remove(&format!("lic_{user_id}_{aid}"));
+    }
+    drop(licenses);
+
+    Ok(Json(json!({
+        "message": "退款成功，已收回授权",
+        "order_id": id,
+        "refunded_amount": refunded_amount,
+    })))
+}
+
+/// 管理：超时关闭所有未支付订单（供定时任务调用）
+async fn expire_pending(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<Value>> {
+    auth.require_admin()?;
+    let now = Utc::now().timestamp();
+    let mut orders = state.orders.lock().unwrap();
+    let mut expired = 0;
+    for order in orders.values_mut() {
+        // 超过 30 分钟未支付 → 关闭
+        if order.status == OrderStatus::Pending && now - order.created_at > 1800 {
+            order.status = OrderStatus::Cancelled;
+            expired += 1;
+        }
+    }
+    Ok(Json(json!({ "message": "超时订单已关闭", "expired": expired })))
 }
 
 /// 解析商品项

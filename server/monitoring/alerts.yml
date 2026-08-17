@@ -1,0 +1,73 @@
+# hackmagic-pets 告警规则
+groups:
+  - name: pets-server
+    rules:
+      # 服务不可用
+      - alert: ServerDown
+        expr: up{job="server"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AI 宠物核心服务不可用"
+          description: "服务端 {{ $labels.instance }} 已下线超过 1 分钟"
+
+      # 请求错误率过高
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+          / sum(rate(http_requests_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "服务端错误率过高"
+          description: "5 分钟错误率超过 5%"
+
+      # 订单量骤降（可能支付故障）
+      - alert: OrderDrop
+        expr: |
+          increase(orders_total[15m]) < 0.5
+          and on() (increase(orders_total[1h]) > 5)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "订单量骤降"
+          description: "近 15 分钟订单量接近 0，可能存在支付问题"
+
+      # 活跃用户数异常
+      - alert: ActiveUsersAbnormal
+        expr: active_users < 0
+        for: 1m
+        labels:
+          severity: info
+        annotations:
+          summary: "活跃用户指标异常"
+          description: "active_users 出现负值，检查埋点"
+
+  - name: pets-ai
+    rules:
+      # AI 生成任务失败率
+      - alert: HighAIGenFailure
+        expr: |
+          increase(ai_generate_total{result="failed"}[10m])
+          / increase(ai_generate_total[10m]) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 生成失败率过高"
+          description: "近 10 分钟 AI 生成失败率超过 20%，检查线上模型"
+
+      # 商店购买量骤降
+      - alert: StorePurchaseDrop
+        expr: |
+          increase(store_purchase_total[10m]) < 0.5
+          and on() (increase(store_purchase_total[1h]) > 3)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "商店购买量骤降"
+          description: "近 10 分钟无购买，检查支付/商店链路"

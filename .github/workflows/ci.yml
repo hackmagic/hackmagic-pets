@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ===== Rust 服务端测试 =====
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - name: Check
+        working-directory: server
+        run: cargo check --all-targets
+      - name: Test
+        working-directory: server
+        run: cargo test --all-targets
+      - name: Clippy
+        working-directory: server
+        run: cargo clippy -- -D warnings
+
+  # ===== 前端构建 =====
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install
+        working-directory: client
+        run: npm ci
+      - name: Type check
+        working-directory: client
+        run: npx tsc --noEmit
+      - name: Build
+        working-directory: client
+        run: npm run build
+
+  # ===== Python AI 服务 =====
+  ai-service:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        working-directory: ai-service
+        run: pip install -r requirements.txt pytest httpx
+      - name: Syntax check
+        working-directory: ai-service
+        run: python -m py_compile $(find app -name "*.py")
+      - name: Import test
+        working-directory: ai-service
+        run: python -c "from app.main import app; assert app is not None"
+      - name: AI 全链路测试
+        working-directory: ai-service
+        run: python -m pytest tests/ -v
+
+  # ===== AI 全链路 E2E =====
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [server, ai-service]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pets
+          POSTGRES_PASSWORD: pets
+          POSTGRES_DB: hackmagic_pets
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U pets"
+          --health-interval 5s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install server
+        working-directory: server
+        run: cargo build
+      - name: Start server
+        working-directory: server
+        env:
+          DATABASE_URL: postgres://pets:pets@localhost:5432/hackmagic_pets
+          APP_ENV: ci
+        run: |
+          ./target/debug/hackmagic-pets-server &
+          sleep 5
+      - name: Install AI service
+        working-directory: ai-service
+        run: pip install -r requirements.txt uvicorn
+      - name: Start AI service
+        working-directory: ai-service
+        run: |
+          uvicorn app.main:app --port 8001 &
+          sleep 5
+      - name: Run E2E
+        run: python tests/e2e/e2e_flow.py

@@ -1,12 +1,13 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useStudioStore } from "../store/studioStore";
+import { api } from "../api/client";
 import { LocalImageGen, GeneratedImage } from "./LocalImageGen";
 import { LocalTTS } from "./LocalTTS";
 import { LocalSFX } from "./LocalSFX";
 import { StudioActionGen, GeneratedAction } from "./StudioActionGen";
 
 interface StudioPanelProps {
-  t: (key: string) => string;
   onPlayAction: (action: GeneratedAction) => void;
 }
 
@@ -14,7 +15,8 @@ interface StudioPanelProps {
  * Studio 工作台：输入一句话 → 本地真实生成宠物素材（生图/语音/音效/动作）→ 预览。
  * 真实生成基于浏览器原生能力（Canvas/WebSpeech/WebAudio），无需外部模型。
  */
-export function StudioPanel({ t, onPlayAction }: StudioPanelProps) {
+export function StudioPanel({ onPlayAction }: StudioPanelProps) {
+  const { t } = useTranslation();
   const store = useStudioStore();
   const imgGenRef = useRef<LocalImageGen>(new LocalImageGen());
   const ttsRef = useRef<LocalTTS>(new LocalTTS());
@@ -133,11 +135,59 @@ export function StudioPanel({ t, onPlayAction }: StudioPanelProps) {
     }
   };
 
+  const [publishMsg, setPublishMsg] = useState("");
+  const [publishPrice, setPublishPrice] = useState("9.9");
+
+  /** 一键发布到商店 */
+  const handlePublishToStore = async () => {
+    try {
+      // 未登录则自动注册体验账号
+      if (!api.token) {
+        const email = `studio${Date.now()}@hackmagic.com`;
+        await api.register(email, "secret123", "创作者");
+      }
+      await api.publish({
+        name: (store.result.model?.name ?? store.description) || "AI 宠物",
+        asset_type: "pack",
+        price: parseFloat(publishPrice) || 0,
+        description: "由创作工厂 AI 生成",
+        share_ratio: 0.7,
+        pack_data: {
+          manifest: {
+            name: store.description,
+            version: "1.0.0",
+            created_by: "studio",
+            assets: {
+              skins: store.result.skins.map((s) => ({
+                kind: s.kind,
+                name: s.name,
+                colors: s.meta.colors,
+              })),
+              actions: store.result.actions.map((a) => ({
+                kind: a.kind,
+                name: a.name,
+                meta: a.meta,
+              })),
+              audio: store.result.audio.map((a) => ({
+                kind: a.kind,
+                name: a.name,
+              })),
+              interact: store.result.interact,
+            },
+          },
+        },
+      });
+      setPublishMsg("已发布到商店，等待管理员审核");
+    } catch (e) {
+      setPublishMsg(`发布失败：${(e as Error).message}（请确认服务端已启动）`);
+    }
+  };
+
   return (
     <div className="studio-overlay" onClick={() => store.setOpen(false)}>
       <div className="studio-panel" onClick={(e) => e.stopPropagation()}>
         <div className="studio-head">
-          <span>🎨 AI 宠物创作工厂</span>
+          <span>🎨 {t("studio.title")}</span>
           <button className="close" onClick={() => store.setOpen(false)}>
             ×
           </button>
@@ -148,11 +198,11 @@ export function StudioPanel({ t, onPlayAction }: StudioPanelProps) {
           <input
             value={store.description}
             onChange={(e) => store.setDescription(e.target.value)}
-            placeholder="描述你的宠物，如：一只会跳舞的粉色猫咪，生气时会哼..."
+            placeholder={t("studio.placeholder")}
             onKeyDown={(e) => e.key === "Enter" && handleGenerate()}
           />
           <button className="cb-btn generate" onClick={handleGenerate} disabled={store.generating}>
-            {store.generating ? "生成中..." : "✨ 一键生成"}
+            {store.generating ? t("studio.generating") : `✨ ${t("studio.generate")}`}
           </button>
         </div>
 
@@ -207,6 +257,23 @@ export function StudioPanel({ t, onPlayAction }: StudioPanelProps) {
                   "{String(c.name)}" 触发 {String(c.action)}
                 </div>
               ))}
+            </div>
+
+            {/* 发布到商店 */}
+            <div className="res-card res-publish">
+              <div className="res-title">🚀 发布到商店</div>
+              <div className="sec-row">
+                <input
+                  className="sec-input short"
+                  placeholder="价格"
+                  value={publishPrice}
+                  onChange={(e) => setPublishPrice(e.target.value)}
+                />
+                <button className="cb-btn generate" onClick={handlePublishToStore}>
+                  发布
+                </button>
+              </div>
+              {publishMsg && <div className="res-msg">{publishMsg}</div>}
             </div>
           </div>
         )}

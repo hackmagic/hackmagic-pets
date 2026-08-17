@@ -3,6 +3,9 @@ import { QuickCommand, CommandTriggerType } from "./CommandTypes";
 /** 命令执行器：由上层注入，负责真正执行动作/音乐/状态等 */
 export type CommandExecutor = (action: string, args: Record<string, unknown>) => boolean | Promise<boolean>;
 
+/** 中断回调：由上层注入，负责实际暂停/停止正在执行的动作 */
+export type InterruptHandler = (cmd: QuickCommand, ctx?: CommandContext) => void;
+
 /** 运行时上下文：供中断策略判断 */
 export interface CommandContext {
   currentAction?: string;
@@ -65,6 +68,99 @@ const defaultCommands: QuickCommand[] = [
     interrupt: { mode: "none", by: "all" },
     action: "open_menu",
   },
+  {
+    id: "throw-icons",
+    name: "吐图标",
+    description: "宠物吐出彩色图标",
+    priority: "highest",
+    triggers: [
+      { type: "gesture", value: "flick" },
+      { type: "voice", value: "吐图标" },
+    ],
+    interrupt: { mode: "none", by: "all" },
+    action: "throw_icons",
+  },
+  {
+    id: "mischief",
+    name: "调皮捣蛋",
+    description: "进入调皮捣蛋模式（偷吃图标）",
+    priority: "highest",
+    triggers: [
+      { type: "key", value: "t" },
+      { type: "voice", value: "调皮" },
+    ],
+    interrupt: { mode: "stop", by: "state", states: ["idle"] },
+    action: "set_mischief",
+  },
+  {
+    id: "greet",
+    name: "打招呼",
+    description: "宠物打招呼",
+    priority: "highest",
+    triggers: [
+      { type: "key", value: "h" },
+      { type: "voice", value: "你好" },
+    ],
+    interrupt: { mode: "none", by: "all" },
+    action: "greet",
+  },
+  {
+    id: "sleep",
+    name: "睡觉",
+    description: "宠物睡觉休息",
+    priority: "highest",
+    triggers: [
+      { type: "key", value: "z" },
+      { type: "voice", value: "睡觉" },
+    ],
+    interrupt: { mode: "stop", by: "all" },
+    action: "sleep",
+  },
+  {
+    id: "jump",
+    name: "跳跃",
+    description: "宠物跳一跳",
+    priority: "highest",
+    triggers: [
+      { type: "key", value: "j" },
+      { type: "voice", value: "跳" },
+    ],
+    interrupt: { mode: "stop", by: "type", types: ["dance", "idle"] },
+    action: "jump",
+  },
+  {
+    id: "clear-icons",
+    name: "清理图标",
+    description: "清空吐出的图标",
+    priority: "highest",
+    triggers: [{ type: "key", value: "c" }],
+    interrupt: { mode: "none", by: "all" },
+    action: "clear_icons",
+  },
+  {
+    id: "feed",
+    name: "喂食",
+    description: "给宠物喂食，提升饱食度和信任",
+    priority: "highest",
+    triggers: [
+      { type: "key", value: "f" },
+      { type: "voice", value: "喂食" },
+    ],
+    interrupt: { mode: "none", by: "all" },
+    action: "feed",
+  },
+  {
+    id: "pat",
+    name: "抚摸",
+    description: "抚摸宠物，提升好感",
+    priority: "highest",
+    triggers: [
+      { type: "key", value: "p" },
+      { type: "voice", value: "摸" },
+    ],
+    interrupt: { mode: "none", by: "all" },
+    action: "pat",
+  },
 ];
 
 /**
@@ -73,11 +169,17 @@ const defaultCommands: QuickCommand[] = [
 export class CommandSystem {
   private commands: QuickCommand[] = [...defaultCommands];
   private executor: CommandExecutor = () => false;
+  private interruptHandler: InterruptHandler = () => {};
 
   constructor() {}
 
   setExecutor(fn: CommandExecutor): void {
     this.executor = fn;
+  }
+
+  /** 注入中断处理器：实际暂停/停止正在执行的动作 */
+  setInterruptHandler(fn: InterruptHandler): void {
+    this.interruptHandler = fn;
   }
 
   get list(): QuickCommand[] {
@@ -117,13 +219,10 @@ export class CommandSystem {
     return typeof ok === "boolean" ? ok : true;
   }
 
-  /** 应用中断策略（回调由上层完成实际中断） */
+  /** 应用中断策略：交由上层实际暂停/停止其他动作 */
   private applyInterrupt(cmd: QuickCommand, ctx?: CommandContext): void {
     const p = cmd.interrupt;
     if (p.mode === "none") return;
-    // 触发中断回调：上层根据策略暂停/停止其他动作
-    // 此处通过 executor 前置通知：简单实现为直接执行 action，中断逻辑在上层处理
-    void p;
-    void ctx;
+    this.interruptHandler(cmd, ctx);
   }
 }

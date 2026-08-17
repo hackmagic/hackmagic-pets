@@ -2,10 +2,10 @@
 承载：视频→动作脚本、AI 建模、语音/图像/多模态解析。
 """
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routers import ai, studio
+from .routers import ai, metrics, observability, quality, studio
 
 app = FastAPI(
     title="hackmagic-pets AI Service",
@@ -22,6 +22,17 @@ app.add_middleware(
 
 app.include_router(ai.router, prefix="/ai", tags=["ai"])
 app.include_router(studio.router, prefix="/studio", tags=["studio"])
+app.include_router(quality.router, prefix="/quality", tags=["quality"])
+app.include_router(observability.router, prefix="/observability", tags=["observability"])
+app.include_router(metrics.router, tags=["metrics"])
+
+
+@app.middleware("http")
+async def count_requests(request: Request, call_next):
+    from .routers import metrics as _m
+
+    _m.inc("http_requests_total")
+    return await call_next(request)
 
 
 @app.get("/", tags=["health"])

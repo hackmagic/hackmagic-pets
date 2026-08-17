@@ -69,6 +69,7 @@ pub enum OrderStatus {
     Pending,
     Paid,
     Cancelled,
+    Refunded,
 }
 
 /// 订阅计划
@@ -88,6 +89,69 @@ pub enum StoreStatus {
     Approved, // 已上架
     Rejected, // 已驳回
     Offline, // 已下架
+}
+
+/// 异步任务
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub user_id: String,
+    pub kind: String,
+    pub payload: serde_json::Value,
+    pub status: String, // pending/running/success/failed
+    pub result: Option<serde_json::Value>,
+    pub error: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// 宠物云档案
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PetProfile {
+    #[serde(default)]
+    pub user_id: String,
+    pub pet_name: String,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub skin_id: String,
+    #[serde(default)]
+    pub state: serde_json::Value,
+    #[serde(default)]
+    pub config: serde_json::Value,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// 宠物云记忆
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PetMemory {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub user_id: String,
+    pub memory_type: String, // fact/emotion/event
+    pub content: String,
+    #[serde(default = "default_importance")]
+    pub importance: f64,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+fn default_importance() -> f64 {
+    0.5
+}
+
+/// 商店商品评论
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Review {
+    pub id: String,
+    pub asset_id: String,
+    pub user_id: String,
+    pub user_name: String,
+    pub rating: u8, // 1-5
+    pub content: String,
+    pub created_at: i64,
 }
 
 /// 商店发布项（创作者上架的资产包）

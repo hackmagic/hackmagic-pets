@@ -39,3 +39,29 @@ pub fn decode_token(token: &str) -> Option<Claims> {
     .ok()
     .map(|data| data.claims)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_create_and_decode_token() {
+        let token = create_token("user-1", "a@b.com", "user").unwrap();
+        let claims = decode_token(&token).unwrap();
+        assert_eq!(claims.sub, "user-1");
+        assert_eq!(claims.email, "a@b.com");
+        assert_eq!(claims.role, "user");
+    }
+
+    #[test]
+    fn test_decode_invalid_token_returns_none() {
+        assert!(decode_token("invalid.token.here").is_none());
+    }
+
+    #[test]
+    fn test_admin_role_preserved() {
+        let token = create_token("admin-1", "admin@x.com", "admin").unwrap();
+        let claims = decode_token(&token).unwrap();
+        assert_eq!(claims.role, "admin");
+    }
+}

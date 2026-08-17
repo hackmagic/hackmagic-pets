@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from .base import ProviderRegistry
+from .online_3d import Online3DProvider, Parametric3DProvider
 from .online_image import OnlineImageProvider
 from .online_audio import OnlineASRProvider, OnlineTTSProvider
 from .online_llm import OnlineLLMProvider
@@ -20,6 +21,9 @@ def get_registry() -> ProviderRegistry:
     global _registry
     if _registry is None:
         _registry = ProviderRegistry()
+        # 3D 建模：线上优先，参数化降级
+        _registry.register("model3d", Online3DProvider())
+        _registry.register("model3d", Parametric3DProvider())
         _registry.register("image", OnlineImageProvider())
         _registry.register("audio", OnlineTTSProvider())
         _registry.register("asr", OnlineASRProvider())

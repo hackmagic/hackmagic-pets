@@ -5,7 +5,7 @@ edition = "2021"
 description = "AI 宠物核心服务：用户/收费/管理/资源分发/商店"
 
 [dependencies]
-axum = "0.7"
+axum = { version = "0.7", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -18,6 +18,23 @@ jsonwebtoken = "9"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "1"
+anyhow = "1"
 async-trait = "0.1"
+# 环境配置
+dotenvy = "0.15"
+# 数据库（生产接入）
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres", "macros", "json", "uuid", "chrono"] }
+# 缓存/会话（生产接入）
+redis = { version = "0.27", features = ["tokio-comp"] }
+# 消息队列（生产接入）
+async-nats = "0.37"
+# HTTP 客户端（S3/支付/监控调用）
+reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+# 指标（Prometheus）
+prometheus = "0.13"
+# 任务调度
+tokio-cron-scheduler = "0.11"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }

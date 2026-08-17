@@ -42,3 +42,10 @@ impl From<String> for ApiError {
         ApiError::Internal(s)
     }
 }
+
+impl ApiError {
+    /// 从 anyhow 错误构造内部错误
+    pub fn internal<E: std::fmt::Display>(e: E) -> Self {
+        ApiError::Internal(e.to_string())
+    }
+}

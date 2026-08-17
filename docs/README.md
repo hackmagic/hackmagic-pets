@@ -2,20 +2,49 @@
 
 本目录存放 hackmagic-pets 的全部设计文档与规格。
 
-| 文档 | 内容 | 状态 |
-|------|------|------|
-| [ai-pet-full-design.md](ai-pet-full-design.md) | 产品完整概念设计（输入/解析/响应/行为/动作/模型/音乐/命令/收费/系统） | 概念 |
-| [functional-design.md](functional-design.md) | 主要功能详细设计（状态机/动作/音乐/命令/数据模型/接口契约） | 开发规格 |
-| [tech-architecture.md](tech-architecture.md) | 前后端职责划分 + 技术选型（Rust/Python/Tauri） | 架构 |
-| [creator-studio-design.md](creator-studio-design.md) | 创作者工厂（AI 内容生产系统：一句话→资产包） | 设计+实现 |
-| [implementation.md](implementation.md) | 实现记录（功能状态/运行方式/API/快捷键） | 实现 |
+> 🌐 English: 关键文档英文版见 [`docs/en/`](en/)（README / 用户手册）
+> 客户端界面支持 中/英/日 三语切换（见 `client/src/i18n/`）
 
-## 文档与工程对应关系
+## 概念与设计
+| 文档 | 内容 |
+|------|------|
+| [ai-pet-full-design.md](ai-pet-full-design.md) | 产品完整概念设计（输入/解析/响应/行为/动作/模型/音乐/命令/收费/系统） |
+| [functional-design.md](functional-design.md) | 主要功能详细设计（状态机/动作/音乐/命令/数据模型/接口契约） |
+| [tech-architecture.md](tech-architecture.md) | 前后端职责划分 + 技术选型（Rust/Python/Tauri） |
+| [creator-studio-design.md](creator-studio-design.md) | 创作者工厂（AI 内容生产系统：一句话→资产包） |
 
-| 文档章节 | 对应工程目录 |
-|----------|-------------|
-| 宠物行为/动作/音乐 | `client/src/pet/` |
-| 输入采集/交互 | `client/src/pet/PetScene.ts` |
-| 多国 UI / 语言适配 | `client/src/` |
-| 用户/收费/分发/管理 | `server/src/` |
-| AI 能力（视频→动作/建模/解析） | `ai-service/app/` |
+## 生产与工程
+| 文档 | 内容 |
+|------|------|
+| [production-design.md](production-design.md) | 生产级工程化设计（数据库/存储/缓存/并发/环境/测试/部署） |
+| [deployment-guide.md](deployment-guide.md) | 环境与部署指南（Docker/CI-CD） |
+| [start-scripts.md](start-scripts.md) | 各平台启动脚本说明（Win/Linux/macOS） |
+| [database-design.md](database-design.md) | 数据库设计（表结构/索引/ER 图/查询） |
+| [architecture-diagrams.md](architecture-diagrams.md) | 架构图（Mermaid 可视化） |
+| [security-design.md](security-design.md) | 安全设计（认证/鉴权/支付/客户端安全） |
+
+## 测试与状态
+| 文档 | 内容 |
+|------|------|
+| [testing-guide.md](testing-guide.md) | 测试指南（AI 全链路 / E2E / 单元） |
+| [progress-report.md](progress-report.md) | 实际进度报告（诚实盘点完成度） |
+| [gap-analysis.md](gap-analysis.md) | 未完成/未完善项盘点（P0-P3 优先级） |
+| [implementation.md](implementation.md) | 实现记录（API/快捷键/功能清单） |
+
+## 用户与开发者
+| 文档 | 内容 |
+|------|------|
+| [user-manual.md](user-manual.md) | 用户使用手册（面向宠物主人） |
+| [developer-guide.md](developer-guide.md) | 开发者指南（环境/目录/开发流程） |
+| [api-reference.md](api-reference.md) | API 完整参考（服务端 + AI 服务） |
+| [roadmap-mobile-hardware.md](roadmap-mobile-hardware.md) | 移动端与实体硬件规划 |
+
+---
+
+## 建议阅读顺序
+
+1. **了解产品**：`ai-pet-full-design.md` → `user-manual.md`
+2. **技术架构**：`tech-architecture.md` → `architecture-diagrams.md`
+3. **动手开发**：`developer-guide.md` → `api-reference.md`
+4. **生产部署**：`production-design.md` → `deployment-guide.md` → `start-scripts.md`
+5. **测试质量**：`testing-guide.md` → `database-design.md` → `security-design.md`

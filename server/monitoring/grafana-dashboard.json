@@ -1,0 +1,85 @@
+{
+  "uid": "pets-overview",
+  "title": "AI 宠物 · 服务总览",
+  "tags": ["hackmagic-pets"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP 请求量 (QPS)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total[5m]))",
+          "legendFormat": "QPS"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "错误率 (%)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum(rate(http_requests_total{status=~\"5..\"}[5m])) / sum(rate(http_requests_total[5m])) * 100",
+          "legendFormat": "错误率"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "订单量",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "increase(orders_total[1h])",
+          "legendFormat": "订单/小时"
+        }
+      ],
+      "options": { "colorMode": "value" }
+    },
+    {
+      "id": 4,
+      "title": "活跃用户",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 8 },
+      "targets": [
+        {
+          "expr": "active_users",
+          "legendFormat": "活跃用户"
+        }
+      ],
+      "options": { "colorMode": "value" }
+    },
+    {
+      "id": 5,
+      "title": "AI 生成任务量",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum(rate(ai_generate_total[5m]))",
+          "legendFormat": "AI 生成/秒"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "商店购买量",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 14 },
+      "targets": [
+        {
+          "expr": "sum(rate(store_purchase_total[5m]))",
+          "legendFormat": "购买/秒"
+        }
+      ]
+    }
+  ]
+}

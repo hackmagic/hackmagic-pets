@@ -1,14 +1,15 @@
+import { useTranslation } from "react-i18next";
 import { usePetStore } from "../store/petStore";
 
 interface CommandPanelProps {
   lang: string;
-  t: (key: string) => string;
   commands: { id: string; name: string; description: string; triggers: string[] }[];
   onExecute: (id: string) => void;
 }
 
 /** 快速命令面板：列出所有命令，点击执行 */
-export function CommandPanel({ lang, t, commands, onExecute }: CommandPanelProps) {
+export function CommandPanel({ lang, commands, onExecute }: CommandPanelProps) {
+  const { t } = useTranslation();
   const open = usePetStore((s) => s.menuOpen);
   const setOpen = usePetStore((s) => s.setMenuOpen);
 

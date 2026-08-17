@@ -12,7 +12,7 @@ import os
 import time
 from typing import Any
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -45,6 +45,8 @@ class GeneratedModel(BaseModel):
     colors: list[str]
     joints: list[str]
     format: str = "glb"
+    texture_b64: str | None = None
+    source: str = "parametric"
 
 
 def _safe_filename(filename: str) -> str:
@@ -136,23 +138,37 @@ async def model_generate(
     prompt: str = Form("一只可爱的粉色猫咪宠物"),
     style: str = Form("cartoon"),
 ):
-    """AI 建模：根据文本/风格描述生成宠物模型配置。
+    """AI 建模：通过 text-to-3D provider 生成宠物模型。
 
-    当前返回参数化模型描述，客户端据此生成基础几何体模型；
-    可扩展接入真实 3D 生成服务（如 text-to-3D API）。
+    配置 API Key 时走线上 3D 生成（返回贴图/参数）；否则走参数化降级。
     """
-    seed = hashlib.md5(prompt.encode()).hexdigest()[:8]
-    colors = ["#ff8fb3", "#ff6b9d", "#ff4d79"] if "猫" in prompt or "cat" in prompt.lower() else [
-        "#a78bfa",
-        "#c4b5fd",
-    ]
+    from ..providers.registry import get_registry
+
+    provider = get_registry().get("model3d")
+    if provider is None:
+        raise HTTPException(status_code=503, detail="model provider unavailable")
+
+    # 颜色推断（供 provider 使用）
+    inferred_colors = (
+        ["#ff8fb3", "#ff6b9d", "#ff4d79"]
+        if "猫" in prompt or "cat" in prompt.lower()
+        else ["#a78bfa", "#c4b5fd"]
+    )
+
+    result = provider.generate(
+        {"prompt": prompt, "style": style, "colors": inferred_colors}
+    )
+    client_model = provider.to_client_model(result)
+
     return GeneratedModel(
-        id=f"model_{seed}_{int(time.time())}",
-        name=prompt,
-        style=style,
-        colors=colors,
-        joints=JOINTS,
-        format="glb",
+        id=client_model["id"],
+        name=client_model["name"],
+        style=client_model["style"],
+        colors=client_model["colors"],
+        joints=client_model["joints"],
+        format=client_model["format"],
+        texture_b64=client_model.get("texture_b64"),
+        source=result.get("source", "parametric"),
     )
 
 

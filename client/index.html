@@ -4,6 +4,26 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>hackmagic-pets · AI 宠物</title>
+    <!-- 内容安全策略（生产安全加固）
+         - 默认只允许自身源
+         - 允许 blob:（Web Audio 音频）、data:（Canvas 皮肤图）
+         - 允许连接到 API 服务（localhost 开发 / 生产域名）
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="
+        default-src 'self';
+        script-src 'self';
+        style-src 'self' 'unsafe-inline';
+        img-src 'self' data: blob:;
+        media-src 'self' blob: data:;
+        connect-src 'self' ws://localhost:1420 http://localhost:8080 http://localhost:8001 https://api.hackmagic.example.com;
+        font-src 'self' data:;
+        object-src 'none';
+        base-uri 'self';
+        frame-ancestors 'none';
+      "
+    />
   </head>
   <body>
     <div id="root"></div>

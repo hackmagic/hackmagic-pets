@@ -75,6 +75,24 @@ export class ActionSystem {
     if (this.current) this.playing = true;
   }
 
+  /** 停止所有动作 */
+  stopAll(): void {
+    this.stop();
+  }
+
+  /** 按动作 id/类型停止动作 */
+  stopByTypes(types: string[]): void {
+    if (!this.current) return;
+    if (types.includes(this.current.id) || types.includes(this.current.trigger)) {
+      this.stop();
+    }
+  }
+
+  /** 当前播放的动作脚本（供中断策略判断） */
+  get currentTrigger(): string | undefined {
+    return this.current?.trigger;
+  }
+
   private resetJoints(): void {
     const ids = Object.values(JointId) as JointId[];
     ids.forEach((id) => this.pet.resetJoint(id));

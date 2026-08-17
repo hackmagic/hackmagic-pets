@@ -7,15 +7,30 @@ export interface PetState {
   behavior: "idle" | "quiet" | "mischief" | "active";
   boredom: number; // 0-100
   energy: number; // 0-100
-  trust: number; // 0-100
+  trust: number; // 0-100（成长：互动提升）
   mischief: number; // 恶作剧值 0-100
   eatingIcon: boolean; // 是否正在偷吃图标
+  careNeeded: boolean; // 是否触发主动关怀
+  level: number; // 成长等级（基于信任度）
+  interactions: number; // 累计互动次数
+  satiety: number; // 饱食度 0-100（喂食提升，随时间下降）
 }
 
 /** 行为事件回调 */
 export interface BehaviorEvents {
   onEatIcon?: (count: number) => void;
+  onCareReminder?: (text: string) => void;
+  onLevelUp?: (level: number) => void;
 }
+
+/** 成长等级阈值 */
+const LEVEL_THRESHOLDS = [
+  { level: 1, trust: 0 },
+  { level: 2, trust: 20 },
+  { level: 3, trust: 40 },
+  { level: 4, trust: 60 },
+  { level: 5, trust: 80 },
+];
 
 /**
  * 宠物行为状态机：驱动关节动画，管理待机/主动/调皮/安静等状态。
@@ -29,11 +44,16 @@ export class PetBehavior {
     trust: 0,
     mischief: 0,
     eatingIcon: false,
+    careNeeded: false,
+    level: 1,
+    interactions: 0,
+    satiety: 80,
   };
 
   private t = 0;
   private dragSpeed = 0;
   private eatCooldown = 0;
+  private careCooldown = 0;
   private events: BehaviorEvents = {};
 
   constructor(private pet: PetModel) {}
@@ -49,6 +69,55 @@ export class PetBehavior {
     if (speed > 8) this.state.mood = "excited";
     // 高频甩动提升恶作剧
     if (speed > 30) this.state.mischief = Math.min(100, this.state.mischief + 2);
+    // 互动 → 提升信任度与互动计数（成长）
+    if (speed > 3) {
+      this.gainTrust(0.3);
+    }
+  }
+
+  /** 记录一次良性互动，提升信任度（成长核心） */
+  gainTrust(delta: number): void {
+    if (this.state.behavior === "quiet") return;
+    const oldLevel = this.state.level;
+    this.state.trust = Math.min(100, this.state.trust + delta);
+    this.state.interactions += 1;
+    // 等级更新
+    this.state.level = this.computeLevel();
+    if (this.state.level > oldLevel) {
+      this.state.careNeeded = true;
+      this.events.onLevelUp?.(this.state.level);
+    }
+  }
+
+  /** 基于信任度计算成长等级 */
+  computeLevel(): number {
+    let lv = 1;
+    for (const t of LEVEL_THRESHOLDS) {
+      if (this.state.trust >= t.trust) lv = t.level;
+    }
+    return lv;
+  }
+
+  /** 喂食：提升饱食度 + 提升信任 */
+  feed(amount = 20): void {
+    this.state.satiety = Math.min(100, this.state.satiety + amount);
+    this.gainTrust(1.5);
+    this.state.mood = "playful";
+  }
+
+  /** 抚摸：提升信任 + 好感（饱食度不足时抚摸安抚） */
+  pat(): void {
+    this.gainTrust(1.0);
+    this.state.mood = "playful";
+  }
+
+  /** 触发一次主动关怀（如提醒休息） */
+  triggerCare(text: string): void {
+    if (this.careCooldown > 0) return;
+    this.state.careNeeded = true;
+    this.state.behavior = "active";
+    this.events.onCareReminder?.(text);
+    this.careCooldown = 60; // 60 秒内不重复关怀
   }
 
   /** 拖拽结束时调用 */
@@ -74,12 +143,26 @@ export class PetBehavior {
   /** 每帧更新行为 */
   update(dt: number): void {
     this.t += dt;
+    this.careCooldown = Math.max(0, this.careCooldown - dt);
+    // 饱食度随时间缓慢下降（约 1 点/分钟）
+    this.state.satiety = Math.max(0, this.state.satiety - dt / 60);
     // 被动作系统播放中则不覆盖关节动画
     if (this.state.behavior !== "quiet") {
       this.updateBoredom(dt);
       this.updateMischief(dt);
+      this.updateCare(dt);
     }
     this.animate();
+  }
+
+  /** 主动关怀：长时间无交互时触发提醒休息 */
+  private updateCare(_dt: number): void {
+    if (this.careCooldown > 0) return;
+    // 长时间待机（无拖拽）+ 信任度足够 → 触发关怀
+    if (this.dragSpeed === 0 && this.state.boredom > 85 && this.state.trust >= 20) {
+      this.careCooldown = 60;
+      this.events.onCareReminder?.("你忙了好久啦，休息一下吧～");
+    }
   }
 
   private updateBoredom(dt: number): void {
@@ -118,6 +201,7 @@ export class PetBehavior {
     const t = this.t;
     const mode = this.state.behavior;
     const excited = this.state.mood === "excited";
+    this.updateExpression(t);
 
     // 安静模式：几乎不动，只有轻微呼吸
     if (mode === "quiet") {
@@ -159,5 +243,32 @@ export class PetBehavior {
 
     const breathe = 1 + Math.sin(t * 2) * 0.01;
     this.pet.group.scale.set(breathe, 1 / Math.sqrt(breathe), breathe);
+  }
+
+  /** 根据情绪设置表情 + 随机眨眼 */
+  private updateExpression(t: number): void {
+    // 眨眼：每 4 秒眨一次（持续 0.15s）
+    const blinkCycle = (t * 1000) % 4000;
+    if (blinkCycle < 150) {
+      this.pet.setExpression("blink");
+      return;
+    }
+    // 情绪 → 表情
+    switch (this.state.mood) {
+      case "excited":
+        this.pet.setExpression("excited");
+        break;
+      case "playful":
+        this.pet.setExpression("happy");
+        break;
+      case "sleepy":
+        this.pet.setExpression("sleepy");
+        break;
+      case "bored":
+        this.pet.setExpression("normal");
+        break;
+      default:
+        this.pet.setExpression("normal");
+    }
   }
 }

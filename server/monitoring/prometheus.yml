@@ -1,0 +1,26 @@
+# hackmagic-pets Prometheus 配置
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# 告警规则文件
+rule_files:
+  - "alerts.yml"
+
+scrape_configs:
+  # Rust 核心服务指标
+  - job_name: "server"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["server:8080"]
+
+  # AI 微服务指标（如暴露 /metrics）
+  - job_name: "ai-service"
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ai-service:8001"]
+
+  # Node 节点指标（可选）
+  - job_name: "node"
+    static_configs:
+      - targets: ["node-exporter:9100"]

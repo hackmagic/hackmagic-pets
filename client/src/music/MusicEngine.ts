@@ -62,7 +62,9 @@ export class MusicEngine {
     this.track = track;
   }
 
-  /** 播放 */
+  /**
+   * 播放。支持：剪辑区间、循环片段、效果器链（eq/compressor/reverb）、淡入淡出。
+   */
   play(track: AudioTrack, buffer?: AudioBuffer): void {
     const ctx = this.ensureContext();
     if (buffer) this.buffer = buffer;
@@ -70,11 +72,11 @@ export class MusicEngine {
     this.stop();
     this.track = track;
 
-    // 构建音频图：source -> pitch -> filters/compressor -> gain -> destination
+    // 构建音频图：source -> [pitch] -> effects -> gain -> destination
     this.source = ctx.createBufferSource();
     this.source.buffer = this.buffer;
 
-    // 音高：使用 playbackRate（简单半音映射）+ detune
+    // 音高：playbackRate（半音映射）+ detune
     this.source.playbackRate.value = track.rate;
     this.source.detune.value = track.pitch * 100;
 
@@ -98,28 +100,95 @@ export class MusicEngine {
         c.ratio.value = fx.params.ratio ?? 4;
         node.connect(c);
         node = c;
+      } else if (fx.type === "reverb") {
+        // 混响：生成噪声冲激响应 + ConvolverNode
+        const length = ctx.sampleRate * (fx.params.decay ?? 1.5);
+        const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const data = impulse.getChannelData(ch);
+          for (let i = 0; i < data.length; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.5);
+          }
+        }
+        const conv = ctx.createConvolver();
+        conv.buffer = impulse;
+        // 干湿混合
+        const wet = ctx.createGain();
+        wet.gain.value = fx.params.mix ?? 0.3;
+        const dry = ctx.createGain();
+        dry.gain.value = 1 - wet.gain.value;
+        node.connect(dry);
+        node.connect(conv);
+        conv.connect(wet);
+        node = ctx.createGain();
+        dry.connect(node);
+        wet.connect(node);
       }
     }
 
-    // 音量
+    // 音量 + 淡入淡出
     this.gainNode = ctx.createGain();
     this.gainNode.gain.value = track.volume;
     node.connect(this.gainNode);
     this.gainNode.connect(ctx.destination);
 
-    // 播放（剪辑区间）
+    // 淡入（前 0.5s 线性上升）
+    const now = ctx.currentTime;
+    this.gainNode.gain.cancelScheduledValues(now);
+    this.gainNode.gain.setValueAtTime(0.0001, now);
+    this.gainNode.gain.linearRampToValueAtTime(track.volume, now + 0.5);
+
+    // 播放（剪辑区间 + 循环片段）
     const startAt = track.trim.start;
     this.startOffset = startAt + this.pausedAt;
-    this.startTime = ctx.currentTime;
+    this.startTime = now;
     this.pausedAt = 0;
-    this.source.start(0, this.startOffset);
+
+    if (track.loop) {
+      this.source.loop = true;
+      this.source.loopStart = track.loop.from;
+      this.source.loopEnd = track.loop.to;
+      this.source.start(0, startAt);
+    } else {
+      this.source.start(0, this.startOffset);
+    }
     this.playing = true;
 
-    // 播放结束回调
+    // 播放结束回调（含淡出）
     this.source.onended = () => {
-      this.playing = false;
-      this.notify();
+      if (this.playing) {
+        // 非循环自然结束：淡出已由 stop 处理
+        this.playing = false;
+        this.notify();
+      }
     };
+  }
+
+  /** 停止（带淡出） */
+  stopWithFade(fadeSeconds = 0.5): void {
+    if (!this.source || !this.ctx || !this.gainNode) {
+      this.stop();
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const vol = this.gainNode.gain.value;
+    this.gainNode.gain.cancelScheduledValues(now);
+    this.gainNode.gain.setValueAtTime(vol, now);
+    this.gainNode.gain.linearRampToValueAtTime(0.0001, now + fadeSeconds);
+    const src = this.source;
+    const g = this.gainNode;
+    setTimeout(() => {
+      try {
+        src.stop();
+      } catch {
+        /* noop */
+      }
+      src.disconnect();
+      g.disconnect();
+    }, fadeSeconds * 1000);
+    this.source = null;
+    this.playing = false;
+    this.pausedAt = 0;
   }
 
   /** 暂停 */

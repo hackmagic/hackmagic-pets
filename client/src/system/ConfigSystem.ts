@@ -5,6 +5,8 @@ export interface AppConfig {
   lang: Lang;
   bindMode: BindMode;
   quietMode: boolean;
+  /** 宠物语音朗读 */
+  petVoice: boolean;
   musicVolume: number;
   behavior: {
     mischiefThreshold: number;
@@ -25,6 +27,7 @@ export const defaultConfig: AppConfig = {
   lang: "zh-CN",
   bindMode: "dynamic",
   quietMode: false,
+  petVoice: false,
   musicVolume: 0.8,
   behavior: {
     mischiefThreshold: 60,
@@ -81,6 +84,7 @@ export class ConfigSystem {
       lang: patch.lang ?? base.lang,
       bindMode: patch.bindMode ?? base.bindMode,
       quietMode: patch.quietMode ?? base.quietMode,
+      petVoice: patch.petVoice ?? base.petVoice,
       musicVolume: patch.musicVolume ?? base.musicVolume,
       behavior: {
         ...base.behavior,

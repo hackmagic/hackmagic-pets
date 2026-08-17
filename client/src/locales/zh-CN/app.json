@@ -1,0 +1,12 @@
+{
+  "title": "AI 宠物",
+  "badge": "AI 宠物",
+  "footer.hint": "拖动旋转宠物 · D跳舞 S音乐 Q安静 M八音盒",
+  "nav": {
+    "studio": "创作工厂",
+    "store": "商店",
+    "pets": "宠物",
+    "log": "日志",
+    "system": "系统"
+  }
+}

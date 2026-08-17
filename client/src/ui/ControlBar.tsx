@@ -1,26 +1,30 @@
+import { useTranslation } from "react-i18next";
 import { usePetStore } from "../store/petStore";
-import { Lang, supportedLangs } from "../i18n/LanguageAdapter";
+import { Lang, LANG_NAMES, supportedLangs } from "../i18n/LanguageAdapter";
+import { ActionTweakPanel } from "./ActionTweakPanel";
 
 interface ControlBarProps {
-  t: (key: string) => string;
   onPlayAction: (id: string) => void;
   onToggleQuiet: () => void;
   onSetLang: (lang: Lang) => void;
   onImportMusic: (file: File) => void;
   onToggleVoice: () => void;
   voiceOn: boolean;
+  onApplyTweaks: (tweaks: { amplitude: number; speed: number }) => void;
 }
 
-/** 底部控制栏：动作/音乐/语言/安静模式 */
+/** 底部控制栏：动作/音乐/语言/安静模式/动作调节 */
 export function ControlBar({
-  t,
   onPlayAction,
   onToggleQuiet,
   onSetLang,
   onImportMusic,
   onToggleVoice,
   voiceOn,
+  onApplyTweaks,
 }: ControlBarProps) {
+  // 标准 useTranslation：语言切换自动重渲染
+  const { t } = useTranslation();
   const quiet = usePetStore((s) => s.quietMode);
   const musicPlaying = usePetStore((s) => s.musicPlaying);
   const currentAction = usePetStore((s) => s.currentAction);
@@ -87,6 +91,7 @@ export function ControlBar({
         >
           {voiceOn ? "🎙" : "🔇"}
         </button>
+        <ActionTweakPanel onApplyTweaks={onApplyTweaks} />
       </div>
 
       <div className="cb-group cb-lang">
@@ -96,7 +101,7 @@ export function ControlBar({
         >
           {supportedLangs.map((l) => (
             <option key={l} value={l}>
-              {l}
+              {LANG_NAMES[l]}
             </option>
           ))}
         </select>

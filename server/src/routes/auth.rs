@@ -63,9 +63,13 @@ async fn register(
         return Err(ApiError::BadRequest("密码长度至少 6 位".to_string()));
     }
 
-    // 邮箱唯一
+    // 邮箱唯一（优先查 repo）
     let email = req.email.trim().to_lowercase();
-    if state.email_index.lock().unwrap().contains_key(&email) {
+    if let Some(repo) = state.repo.as_ref() {
+        if repo.find_user_by_email(&email).await.is_some() {
+            return Err(ApiError::Conflict("邮箱已注册".to_string()));
+        }
+    } else if state.email_index.lock().unwrap().contains_key(&email) {
         return Err(ApiError::Conflict("邮箱已注册".to_string()));
     }
 
@@ -86,7 +90,12 @@ async fn register(
         created_at: Utc::now().timestamp(),
     };
 
-    {
+    // 写入 repo（PG 或内存）
+    if let Some(repo) = state.repo.as_ref() {
+        let _ = repo.create_user(&user).await;
+    }
+    // 内存模式同步到 HashMap（兼容其他路由）
+    if !state.repo.as_ref().map(|r| r.is_pg()).unwrap_or(false) {
         let mut users = state.users.lock().unwrap();
         let mut email_index = state.email_index.lock().unwrap();
         users.insert(user.id.clone(), user.clone());
@@ -113,21 +122,25 @@ async fn login(
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<AuthResponse>> {
     let email = req.email.trim().to_lowercase();
-    let user_id = state
-        .email_index
-        .lock()
-        .unwrap()
-        .get(&email)
-        .cloned()
-        .ok_or(ApiError::Unauthorized)?;
-
-    let user = state
-        .users
-        .lock()
-        .unwrap()
-        .get(&user_id)
-        .cloned()
-        .ok_or(ApiError::Unauthorized)?;
+    // 优先查 repo
+    let user = if let Some(repo) = state.repo.as_ref() {
+        repo.find_user_by_email(&email).await
+    } else {
+        let user_id = state
+            .email_index
+            .lock()
+            .unwrap()
+            .get(&email)
+            .cloned()
+            .ok_or(ApiError::Unauthorized)?;
+        state
+            .users
+            .lock()
+            .unwrap()
+            .get(&user_id)
+            .cloned()
+    }
+    .ok_or(ApiError::Unauthorized)?;
 
     let parsed_hash = PasswordHash::new(&user.password_hash)
         .map_err(|_| ApiError::Internal("密码哈希格式错误".to_string()))?;
