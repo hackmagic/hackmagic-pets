@@ -860,6 +860,112 @@ body {
   width: 620px;
 }
 
+/* 管理后台 */
+.admin-btn {
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  color: #fff;
+  border: none;
+  font-weight: 600;
+}
+
+.admin-panel {
+  width: 680px;
+}
+
+.admin-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: 8px;
+}
+
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.stat-card {
+  background: #1b202b;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  text-align: center;
+}
+
+.stat-num {
+  font-size: 20px;
+  font-weight: 700;
+  color: #60a5fa;
+}
+
+.stat-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.admin-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-list-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #1b202b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.admin-name {
+  font-weight: 600;
+  min-width: 90px;
+}
+
+.admin-email {
+  color: var(--muted);
+  flex: 1;
+}
+
+.admin-role {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.15);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-role-admin {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.admin-date {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-amount {
+  margin-left: auto;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.approve-btn {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.reject-btn {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
 .store-user {
   color: #60a5fa;
   font-size: 12px;

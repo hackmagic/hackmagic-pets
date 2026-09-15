@@ -13,8 +13,10 @@ import { usePetStore } from "./store/petStore";
 import { useStudioStore } from "./store/studioStore";
 import { useStorePanelStore } from "./store/storePanelStore";
 import { usePetCollection } from "./store/petCollectionStore";
+import { useAdminPanelStore } from "./store/adminPanelStore";
 import { StudioPanel } from "./studio/StudioPanel";
 import { StorePanel } from "./ui/StorePanel";
+import { AdminPanel } from "./ui/AdminPanel";
 import { PetSelector } from "./ui/PetSelector";
 import { LogPanel } from "./ui/LogPanel";
 import { SettingsPanel } from "./ui/SettingsPanel";
@@ -35,6 +37,7 @@ export default function App() {
   const [, force] = useState(0);
   const lang = usePetStore((s) => s.lang);
   const bindMode = usePetStore((s) => s.bindMode);
+  const isAdmin = useAdminPanelStore((s) => s.isAdmin);
   const [voiceOn, setVoiceOn] = useState(false);
   const [listening, setListening] = useState(false);
   const [actionLog, setActionLog] = useState<PetActionLog | null>(null);
@@ -183,6 +186,7 @@ export default function App() {
   const openStudio = () => useStudioStore.getState().setOpen(true);
   const openStore = () => useStorePanelStore.getState().setOpen(true);
   const openPets = () => usePetCollection.getState().setOpen(true);
+  const openAdmin = () => useAdminPanelStore.getState().setOpen(true);
 
   /** 应用设置到场景（音量/语音等） */
   const handleApplySettings = (cfg: AppConfig) => {
@@ -241,6 +245,11 @@ export default function App() {
         <button className="cb-btn pet-btn" onClick={openPets}>
           🐾 {t("nav.pets")}
         </button>
+        {isAdmin && (
+          <button className="cb-btn admin-btn" onClick={openAdmin}>
+            🛠 {t("admin.title")}
+          </button>
+        )}
       </header>
       <div className="stage" ref={mountRef} />
       <ControlBar
@@ -265,6 +274,7 @@ export default function App() {
       <SettingsPanel config={configRef.current} onApply={handleApplySettings} />
       <StudioPanel onPlayAction={handlePlayGenerated} />
       <StorePanel onLoadPack={handleLoadPack} />
+      <AdminPanel />
       {actionLog && <LogPanel log={actionLog} />}
       {usePetCollection.getState().open && (
         <div className="pet-overlay" onClick={() => usePetCollection.getState().setOpen(false)}>

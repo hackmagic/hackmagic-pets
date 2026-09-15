@@ -27,6 +27,30 @@ export interface User {
   role: string;
 }
 
+/** 管理后台看板统计 */
+export interface AdminStats {
+  users: number;
+  assets: number;
+  orders: number;
+  licenses: number;
+}
+
+/** 管理后台用户条目 */
+export interface AdminUser {
+  id: string;
+  email: string;
+  nickname: string;
+  role: string;
+  created_at: number;
+}
+
+/** 作者分成结算条目 */
+export interface Settlement {
+  author_id: string;
+  author_name: string;
+  amount: number;
+}
+
 const TOKEN_KEY = "hackmagic_pets_token";
 const USER_KEY = "hackmagic_pets_user";
 
@@ -268,6 +292,72 @@ export class ApiClient {
     try {
       const r = await this.request<{ items: StoreItem[] }>("/api/store/favorites");
       return r.items ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  // ===== 管理后台（需管理员权限） =====
+
+  /** 数据看板统计 */
+  async adminStats(): Promise<AdminStats> {
+    return this.request("/api/admin/stats", "GET");
+  }
+
+  /** 用户列表 */
+  async adminUsers(): Promise<AdminUser[]> {
+    try {
+      const r = await this.request<{ users: AdminUser[] }>("/api/admin/users", "GET");
+      return r.users ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 全部资源列表（含未审核） */
+  async adminAssets(): Promise<Record<string, unknown>[]> {
+    try {
+      const r = await this.request<{ assets: Record<string, unknown>[] }>(
+        "/api/admin/assets",
+        "GET",
+      );
+      return r.assets ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 待审核商品列表 */
+  async pendingItems(): Promise<StoreItem[]> {
+    try {
+      const r = await this.request<{ items: StoreItem[] }>(
+        "/api/admin/store/pending",
+        "GET",
+      );
+      return r.items ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 审核通过（上架） */
+  async approveItem(id: string): Promise<void> {
+    await this.request(`/api/admin/store/${id}/approve`, "POST");
+  }
+
+  /** 审核驳回 */
+  async rejectItem(id: string): Promise<void> {
+    await this.request(`/api/admin/store/${id}/reject`, "POST");
+  }
+
+  /** 作者分成结算总览 */
+  async settlements(): Promise<Settlement[]> {
+    try {
+      const r = await this.request<{ settlements: Settlement[] }>(
+        "/api/admin/settlements",
+        "GET",
+      );
+      return r.settlements ?? [];
     } catch {
       return [];
     }
