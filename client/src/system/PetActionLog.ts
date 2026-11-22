@@ -20,18 +20,34 @@ export interface PetActionEntry {
 }
 
 export class PetActionLog {
+  /** 本地持久化用的存储键（浏览器环境无真实文件系统写权限，用 localStorage 承载） */
+  private static readonly STORAGE_KEY = "hackmagic-pets-action-log";
+  /** 批量落盘阈值：累计条数 */
+  private static readonly FLUSH_SIZE = 20;
+  /** 批量落盘阈值：距上次落盘的毫秒数（1 分钟） */
+  private static readonly FLUSH_INTERVAL = 60_000;
+
   private entries: PetActionEntry[] = [];
   private maxEntries = 500;
   private logDir = "logs/pet";
   private listeners: Array<(entry: PetActionEntry) => void> = [];
+  /** 待落盘缓冲区 */
+  private pending: PetActionEntry[] = [];
+  /** 上次落盘时间戳 */
+  private lastFlush = 0;
 
   constructor(logDir?: string) {
     if (logDir) this.logDir = logDir;
+    this.loadPersisted();
   }
 
   /** 设置日志目录（用户可配置） */
   setLogDir(dir: string): void {
-    this.logDir = dir;
+    const next = dir.trim();
+    if (!next || next === this.logDir) return;
+    this.logDir = next;
+    // 目录变更立即落盘一次，避免用户设置丢失
+    this.flush();
   }
 
   getLogDir(): string {
@@ -80,11 +96,75 @@ export class PetActionLog {
     };
   }
 
-  /** 持久化到本地目录（浏览器环境通过下载保存；可扩展为 Tauri fs） */
+  /** 持久化到本地目录（浏览器环境通过 localStorage 落盘；Tauri/Node 可扩展为真实 fs） */
   private persist(entry: PetActionEntry): void {
-    // 批量落盘：累计 20 条或每分钟写一次
-    void entry;
-    // 实际写入由 writeBatch 触发
+    this.pending.push(entry);
+    // 批量落盘：累计 20 条或距上次落盘超过 1 分钟写一次
+    if (
+      this.pending.length >= PetActionLog.FLUSH_SIZE ||
+      Date.now() - this.lastFlush >= PetActionLog.FLUSH_INTERVAL
+    ) {
+      this.flush();
+    }
+  }
+
+  /** 把缓冲区合并写入存储（供内部与页面卸载时调用） */
+  flush(): void {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const stored = this.readStored();
+      // 已存日志 + 本次缓冲，按 id 去重后裁剪到上限
+      const merged = [...stored, ...this.pending];
+      const seen = new Set<string>();
+      const deduped = merged.filter((e) => {
+        if (seen.has(e.id)) return false;
+        seen.add(e.id);
+        return true;
+      });
+      const trimmed = deduped.slice(-this.maxEntries);
+      localStorage.setItem(
+        PetActionLog.STORAGE_KEY,
+        JSON.stringify({ logDir: this.logDir, entries: trimmed }),
+      );
+      this.pending = [];
+      this.lastFlush = Date.now();
+    } catch {
+      // 存储不可用（隐私模式/超额）时静默降级为纯内存日志
+      this.pending = [];
+      this.lastFlush = Date.now();
+    }
+  }
+
+  /** 读取已落盘的日志体 */
+  private readStored(): PetActionEntry[] {
+    if (typeof localStorage === "undefined") return [];
+    try {
+      const raw = localStorage.getItem(PetActionLog.STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as { logDir?: string; entries?: PetActionEntry[] };
+      return Array.isArray(parsed.entries) ? parsed.entries : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 启动时恢复上次的日志与目录 */
+  private loadPersisted(): void {
+    if (typeof localStorage === "undefined") return;
+    try {
+      const raw = localStorage.getItem(PetActionLog.STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { logDir?: string; entries?: PetActionEntry[] };
+      if (typeof parsed.logDir === "string" && parsed.logDir.trim()) {
+        this.logDir = parsed.logDir;
+      }
+      if (Array.isArray(parsed.entries)) {
+        this.entries = parsed.entries.slice(-this.maxEntries);
+      }
+      this.lastFlush = Date.now();
+    } catch {
+      // 数据损坏时忽略，保持空日志
+    }
   }
 
   /** 立即把所有日志导出为 JSON 文件到本地目录 */
@@ -128,5 +208,13 @@ export class PetActionLog {
   /** 清空日志 */
   clear(): void {
     this.entries = [];
+    this.pending = [];
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.removeItem(PetActionLog.STORAGE_KEY);
+      } catch {
+        // 忽略存储异常
+      }
+    }
   }
 }

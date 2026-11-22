@@ -3,13 +3,11 @@ import { useTranslation } from "react-i18next";
 import { api, AdminStats, AdminUser, Settlement, StoreItem } from "../api/client";
 import { useAdminPanelStore } from "../store/adminPanelStore";
 
-/** 预置管理员账号（与服务端 seed_admin / .env 默认一致） */
-const DEFAULT_ADMIN_EMAIL = "admin@hackmagic.com";
-const DEFAULT_ADMIN_PASSWORD = "admin123";
-
 /**
  * 管理后台面板：数据看板 / 商品审核 / 用户管理 / 分成结算。
- * 需以管理员账号登录（服务端预置 admin@hackmagic.com / admin123）。
+ *
+ * 客户端不再内置任何管理员凭据：管理员账号由部署方通过 `ADMIN_EMAIL` /
+ * `ADMIN_PASSWORD` 环境变量开通，登录时手动输入。
  */
 export function AdminPanel() {
   const { t } = useTranslation();
@@ -51,12 +49,9 @@ export function AdminPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.open, isAdmin]);
 
-  const handleLogin = async (useDefault = false) => {
+  const handleLogin = async () => {
     try {
-      await api.login(
-        useDefault ? DEFAULT_ADMIN_EMAIL : email,
-        useDefault ? DEFAULT_ADMIN_PASSWORD : pass,
-      );
+      await api.login(email, pass);
       if (api.user?.role !== "admin") {
         setMsg(t("admin.notAdmin"));
         return;
@@ -128,14 +123,11 @@ export function AdminPanel() {
                 value={pass}
                 onChange={(e) => setPass(e.target.value)}
               />
-              <button className="cb-btn sec-btn" onClick={() => handleLogin(false)}>
+              <button className="cb-btn sec-btn" onClick={() => handleLogin()}>
                 {t("admin.login")}
               </button>
             </div>
             <div className="sec-row">
-              <button className="cb-btn sec-btn" onClick={() => handleLogin(true)}>
-                {t("admin.useDefault")}
-              </button>
               <span className="admin-hint">{t("admin.loginHint")}</span>
             </div>
           </div>

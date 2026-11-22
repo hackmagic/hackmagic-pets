@@ -176,8 +176,16 @@ export class PetScene {
       case "pat":
         this.behavior.pat();
         this.actionLog.log("play", "user", "抚摸宠物");
-        this.say("click");
+        this.say("tap");
         break;
+      case "rotate": {
+        // 拖拽旋转：dx 为水平位移，换算成绕 Y 轴的角度增量。
+        // 旋转量同时被 loop() 里的 musicBox.drive() 读取，转得越快八音盒音乐越快。
+        const dx = typeof args.dx === "number" ? args.dx : 0;
+        if (dx === 0) break;
+        this.pet.group.rotation.y += dx * 0.01;
+        break;
+      }
       default:
         void args;
     }
@@ -260,10 +268,20 @@ export class PetScene {
     return () => window.removeEventListener("resize", handle);
   }
 
-  private resize(): void {
+  /**
+   * 按容器当前尺寸重算视口。
+   *
+   * 公开的原因：容器尺寸变化不一定伴随 window.resize —— 嵌入式宿主
+   * （DSH 插件浮窗、面板拖拽缩放）改的是局部尺寸。这类宿主必须能主动触发重算，
+   * 否则 WebGL 画布停在旧尺寸上，画面被拉伸。
+   */
+  resize(): void {
     if (!this.mountEl) return;
     const w = this.mountEl.clientWidth;
     const h = this.mountEl.clientHeight;
+    // 容器被隐藏（宽高为 0）时直接跳过：0 尺寸会把 aspect 写成 Infinity，
+    // 相机矩阵永久损坏，重新显示后画面不会恢复。
+    if (w === 0 || h === 0) return;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -275,9 +293,10 @@ export class PetScene {
     this.input.on((evt) => {
       // 宠物对话回应：根据手势触发
       const g = (evt as { gesture?: string }).gesture;
-      if (g === "click") this.say("click");
-      else if (g === "doubleClick") {
-        this.say("doubleClick");
+      // 注意：InputManager 发出的手势名是 tap/doubleTap，不要用 DOM 的 click/dblclick 命名
+      if (g === "tap") this.say("tap");
+      else if (g === "doubleTap") {
+        this.say("doubleTap");
         this.actions.playById("spin");
       } else if (g === "drag") this.say("drag");
       else if (g === "flick") this.say("flick");
@@ -423,7 +442,20 @@ export class PetScene {
     this.music.dispose();
     this.pet.dispose();
     this.tts?.dispose();
+    this.disposeRenderer();
+  }
+
+  /**
+   * 释放 WebGL 上下文。
+   *
+   * 只调 dispose() 不会立刻归还上下文，而浏览器同时活着的上下文有上限（通常 16 个）。
+   * 嵌入式宿主反复折叠/展开会耗尽配额，之后所有 WebGL 创建直接失败 ——
+   * 卸载重挂的宿主必须先强制丢失上下文。
+   */
+  private disposeRenderer(): void {
+    const canvas = this.renderer.domElement;
+    this.renderer.forceContextLoss();
     this.renderer.dispose();
-    this.renderer.domElement.remove();
+    canvas.remove();
   }
 }

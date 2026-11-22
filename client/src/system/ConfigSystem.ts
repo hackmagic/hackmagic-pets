@@ -1,4 +1,5 @@
 import { Lang, BindMode } from "../i18n/LanguageAdapter";
+import type { VoiceEngine } from "../voice/VoicePipeline";
 
 /** 应用配置 */
 export interface AppConfig {
@@ -7,6 +8,8 @@ export interface AppConfig {
   quietMode: boolean;
   /** 宠物语音朗读 */
   petVoice: boolean;
+  /** 语音识别引擎：auto（优先浏览器）/ browser（仅浏览器）/ server（服务端 ASR，含本地 VAD 静音切分） */
+  voiceEngine: VoiceEngine;
   musicVolume: number;
   behavior: {
     mischiefThreshold: number;
@@ -28,6 +31,7 @@ export const defaultConfig: AppConfig = {
   bindMode: "dynamic",
   quietMode: false,
   petVoice: false,
+  voiceEngine: "auto",
   musicVolume: 0.8,
   behavior: {
     mischiefThreshold: 60,
@@ -85,6 +89,7 @@ export class ConfigSystem {
       bindMode: patch.bindMode ?? base.bindMode,
       quietMode: patch.quietMode ?? base.quietMode,
       petVoice: patch.petVoice ?? base.petVoice,
+      voiceEngine: patch.voiceEngine ?? base.voiceEngine,
       musicVolume: patch.musicVolume ?? base.musicVolume,
       behavior: {
         ...base.behavior,

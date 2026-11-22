@@ -1,9 +1,9 @@
 import i18n from "../i18n";
 
-/** 互动类型 */
+/** 互动类型（与 InputTypes.Gesture 的 tap/doubleTap 命名保持一致） */
 export type DialogueTrigger =
-  | "click"
-  | "doubleClick"
+  | "tap"
+  | "doubleTap"
   | "drag"
   | "flick"
   | "care"
@@ -21,8 +21,8 @@ export type DialogueTrigger =
 export class PetDialogue {
   /** 各互动类型的回应模板（i18n key） */
   private templates: Record<DialogueTrigger, string[]> = {
-    click: ["pet.dlg.click1", "pet.dlg.click2", "pet.dlg.click3"],
-    doubleClick: ["pet.dlg.double1", "pet.dlg.double2"],
+    tap: ["pet.dlg.click1", "pet.dlg.click2", "pet.dlg.click3"],
+    doubleTap: ["pet.dlg.double1", "pet.dlg.double2"],
     drag: ["pet.dlg.drag1", "pet.dlg.drag2"],
     flick: ["pet.dlg.flick1"],
     care: ["pet.dlg.care1", "pet.dlg.care2"],
@@ -50,8 +50,8 @@ export class PetDialogue {
   /** 未翻译时的英文兜底 */
   private fallback(trigger: DialogueTrigger): string {
     const map: Record<DialogueTrigger, string> = {
-      click: "Yes? I'm here!",
-      doubleClick: "Wheee! Spin!",
+      tap: "Yes? I'm here!",
+      doubleTap: "Wheee! Spin!",
       drag: "Haha, that tickles!",
       flick: "Icons!!",
       care: "You've been working hard, take a break~",

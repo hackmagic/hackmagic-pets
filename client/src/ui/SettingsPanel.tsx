@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfigSystem, type AppConfig } from "../system/ConfigSystem";
 import { BindMode } from "../i18n/LanguageAdapter";
+import type { VoiceEngine } from "../voice/VoicePipeline";
 
 interface SettingsPanelProps {
   config: ConfigSystem;
@@ -62,20 +63,20 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
 
             {/* 语言绑定模式 */}
             <div className="set-row">
-              <label>{t("settings.bindMode") ?? "语言绑定模式"}</label>
+              <label>{t("settings.bindMode")}</label>
               <select
                 className="sec-input set-select"
                 value={cfg.bindMode}
                 onChange={(e) => update({ bindMode: e.target.value as BindMode })}
               >
-                <option value="dynamic">{t("settings.dynamic") ?? "动态（跟随语言）"}</option>
-                <option value="locked">{t("settings.locked") ?? "锁定"}</option>
+                <option value="dynamic">{t("settings.dynamic")}</option>
+                <option value="locked">{t("settings.locked")}</option>
               </select>
             </div>
 
             {/* 宠物语音朗读 */}
             <div className="set-row">
-              <label>{t("settings.petVoice") ?? "宠物语音朗读"}</label>
+              <label>{t("settings.petVoice")}</label>
               <button
                 className={`cb-btn sec-btn ${cfg.petVoice ? "active" : ""}`}
                 onClick={() => update({ petVoice: !cfg.petVoice })}
@@ -84,9 +85,23 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
               </button>
             </div>
 
+            {/* 语音识别方式（浏览器识别 / 服务端 ASR） */}
+            <div className="set-row">
+              <label>{t("voice.engine")}</label>
+              <select
+                className="sec-input set-select"
+                value={cfg.voiceEngine}
+                onChange={(e) => update({ voiceEngine: e.target.value as VoiceEngine })}
+              >
+                <option value="auto">{t("voice.engineAuto")}</option>
+                <option value="browser">{t("voice.engineBrowser")}</option>
+                <option value="server">{t("voice.engineServer")}</option>
+              </select>
+            </div>
+
             {/* 音量 */}
             <div className="set-row">
-              <label>{t("settings.volume") ?? "音乐音量"}</label>
+              <label>{t("settings.volume")}</label>
               <input
                 type="range"
                 min={0}
@@ -99,9 +114,9 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
             </div>
 
             {/* 行为参数 */}
-            <div className="set-section">{t("settings.behavior") ?? "宠物行为"}</div>
+            <div className="set-section">{t("settings.behavior")}</div>
             <div className="set-row">
-              <label>{t("settings.mischief") ?? "恶作剧阈值"}</label>
+              <label>{t("settings.mischief")}</label>
               <input
                 type="range"
                 min={20}
@@ -114,7 +129,7 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
               <b>{cfg.behavior.mischiefThreshold}</b>
             </div>
             <div className="set-row">
-              <label>{t("settings.boredom") ?? "无聊速率"}</label>
+              <label>{t("settings.boredom")}</label>
               <input
                 type="range"
                 min={0.5}
@@ -129,9 +144,9 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
             </div>
 
             {/* 安全 */}
-            <div className="set-section">{t("settings.security") ?? "安全监控"}</div>
+            <div className="set-section">{t("settings.security")}</div>
             <div className="set-row">
-              <label>{t("settings.monitor") ?? "启用安全监控"}</label>
+              <label>{t("settings.monitor")}</label>
               <button
                 className={`cb-btn sec-btn ${cfg.security.monitorEnabled ? "active" : ""}`}
                 onClick={() =>
@@ -143,7 +158,7 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
             </div>
 
             {/* 导入导出 */}
-            <div className="set-section">{t("settings.data") ?? "配置数据"}</div>
+            <div className="set-section">{t("settings.data")}</div>
             <div className="set-row">
               <button className="cb-btn sec-btn" onClick={handleExport}>
                 {t("sys.export")}
@@ -154,12 +169,12 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
             </div>
             <input
               className="sec-input set-import"
-              placeholder={t("settings.importPlaceholder") ?? "粘贴配置 JSON 导入"}
+              placeholder={t("settings.importPlaceholder")}
               value={exported}
               onChange={(e) => setExported(e.target.value)}
             />
             <button className="cb-btn sec-btn" onClick={handleImport}>
-              {t("settings.import") ?? "导入"}
+              {t("settings.import")}
             </button>
           </div>
         </div>

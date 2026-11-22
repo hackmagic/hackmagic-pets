@@ -222,26 +222,36 @@ export class MusicEngine {
     if (this.track) this.track.volume = v;
   }
 
-  /** 设置播放速率（八音盒联动入口） */
+  /** 设置播放速率（八音盒联动入口）；未播放时也写入轨道配置，下次播放生效 */
   setRate(rate: number): void {
-    if (this.source && this.track) {
-      this.source.playbackRate.value = rate;
-      this.track.rate = rate;
-    }
+    if (this.track) this.track.rate = rate;
+    if (this.source) this.source.playbackRate.value = rate;
   }
 
-  /** 设置音高 */
+  /** 设置音高（半音）；未播放时也写入轨道配置，下次播放生效 */
   setPitch(semitones: number): void {
-    if (this.source && this.track) {
-      this.source.detune.value = semitones * 100;
-      this.track.pitch = semitones;
-    }
+    if (this.track) this.track.pitch = semitones;
+    if (this.source) this.source.detune.value = semitones * 100;
   }
 
   /** 应用剪辑区间 */
   setTrim(start: number, end: number): void {
     if (!this.track) return;
     this.track.trim = { start, end };
+  }
+
+  /** 设置循环片段（null 表示不循环；播放中立即重播生效） */
+  setLoop(loop: { from: number; to: number } | null): void {
+    if (!this.track) return;
+    this.track.loop = loop;
+    if (this.source && this.playing) {
+      this.play(this.track, this.buffer ?? undefined);
+    }
+  }
+
+  /** 当前音频总时长（秒）；未加载时返回 0 */
+  getDuration(): number {
+    return this.buffer ? this.buffer.duration : 0;
   }
 
   /** 应用效果器链（需重播生效） */

@@ -4,7 +4,7 @@ import { ControlBar } from "./ui/ControlBar";
 import { CommandPanel } from "./ui/CommandPanel";
 import { SystemPanel } from "./ui/SystemPanel";
 import { LanguageAdapter } from "./i18n/LanguageAdapter";
-import { VoiceRecognizer } from "./voice/VoiceRecognizer";
+import { VoicePipeline, type VoiceStatus, type VoiceErrorCode } from "./voice/VoicePipeline";
 import { LocalSearch } from "./system/LocalSearch";
 import { SecurityMonitor } from "./system/SecurityMonitor";
 import { ConfigSystem } from "./system/ConfigSystem";
@@ -20,17 +20,25 @@ import { AdminPanel } from "./ui/AdminPanel";
 import { PetSelector } from "./ui/PetSelector";
 import { LogPanel } from "./ui/LogPanel";
 import { SettingsPanel } from "./ui/SettingsPanel";
+import { buildEffects, type MusicFx } from "./ui/MusicFxPanel";
 import type { PetActionLog } from "./system/PetActionLog";
 import type { AppConfig } from "./system/ConfigSystem";
 import { CloudSync } from "./system/CloudSync";
 import type { GeneratedAction } from "./studio/StudioActionGen";
 import { Lang } from "./i18n/LanguageAdapter";
 
+/** 语音状态 → i18n key 后缀（idle 不展示） */
+const VOICE_STATUS_KEYS: Record<Exclude<VoiceStatus, "idle">, string> = {
+  listening: "listening",
+  speech: "speech",
+  recognizing: "recognizing",
+};
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<PetScene | null>(null);
   const langAdapterRef = useRef<LanguageAdapter>(new LanguageAdapter());
-  const voiceRef = useRef<VoiceRecognizer>(new VoiceRecognizer());
+  const voiceRef = useRef<VoicePipeline>(new VoicePipeline());
   const searchRef = useRef<LocalSearch>(new LocalSearch());
   const securityRef = useRef<SecurityMonitor>(new SecurityMonitor());
   const configRef = useRef<ConfigSystem>(new ConfigSystem(true));
@@ -39,7 +47,9 @@ export default function App() {
   const bindMode = usePetStore((s) => s.bindMode);
   const isAdmin = useAdminPanelStore((s) => s.isAdmin);
   const [voiceOn, setVoiceOn] = useState(false);
-  const [listening, setListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
+  const [voiceMsg, setVoiceMsg] = useState("");
+  const voiceMsgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [actionLog, setActionLog] = useState<PetActionLog | null>(null);
   const cloudSyncRef = useRef<CloudSync>(new CloudSync());
 
@@ -82,6 +92,7 @@ export default function App() {
       clearInterval(secTimer);
       clearInterval(syncTimer);
       cloud.stop();
+      if (voiceMsgTimer.current) clearTimeout(voiceMsgTimer.current);
       voiceRef.current.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,42 +135,49 @@ export default function App() {
     usePetStore.getState().setMusicPlaying(true);
   };
 
-  const handleToggleVoice = () => {
+  /** 语音错误/状态提示（4 秒后自动消失） */
+  const showVoiceMsg = (code: VoiceErrorCode) => {
+    setVoiceMsg(code);
+    if (voiceMsgTimer.current) clearTimeout(voiceMsgTimer.current);
+    voiceMsgTimer.current = setTimeout(() => setVoiceMsg(""), 4000);
+  };
+
+  /** 识别文本 → 意图 → 动作（浏览器识别与服务端 ASR 共用） */
+  const handleVoiceText = (text: string) => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const intent = scene.parser.parseVoice(text);
+    if (!intent) return;
+    if (intent.domain === "command") {
+      scene.commands.execute("voice", text);
+    } else if (intent.action === "dance") {
+      scene.actions.playById("dance");
+    } else if (intent.domain === "music") {
+      usePetStore.getState().setMusicPlaying(true);
+    } else if (intent.action === "quiet_mode") {
+      handleToggleQuiet();
+    }
+  };
+
+  const handleToggleVoice = async () => {
     const voice = voiceRef.current;
     if (voiceOn) {
       voice.stop();
       setVoiceOn(false);
-      setListening(false);
+      setVoiceStatus("idle");
       return;
     }
-    if (!voice.supported) {
-      setListening(true);
-      setTimeout(() => setListening(false), 1500);
-      return;
-    }
-    voice.start(
-      (text) => {
-        const scene = sceneRef.current;
-        if (!scene) return;
-        // 语音 → 解析 → 命令
-        const intent = scene.parser.parseVoice(text);
-        if (!intent) return;
-        if (intent.domain === "command") {
-          scene.commands.execute("voice", text);
-        } else if (intent.action === "dance") {
-          scene.actions.playById("dance");
-        } else if (intent.domain === "music") {
-          usePetStore.getState().setMusicPlaying(true);
-        } else if (intent.action === "quiet_mode") {
-          handleToggleQuiet();
-        }
-      },
-      () => {
-        // 唤醒
-        setListening(true);
-      },
-    );
-    setVoiceOn(true);
+    // 应用最新配置（语音识别方式）与当前语言
+    voice.setEngine(configRef.current.get("voiceEngine"));
+    voice.setLanguage(lang);
+    await voice.start({
+      onText: (text) => handleVoiceText(text),
+      onWake: () => setVoiceStatus("listening"),
+      onStatus: (status) => setVoiceStatus(status),
+      onError: (code) => showVoiceMsg(code),
+    });
+    setVoiceOn(voice.isRunning);
+    if (!voice.isRunning) setVoiceStatus("idle");
   };
 
   const commands = sceneRef.current
@@ -192,6 +210,19 @@ export default function App() {
   const handleApplySettings = (cfg: AppConfig) => {
     sceneRef.current?.music.setVolume(cfg.musicVolume);
     sceneRef.current?.setVoiceEnabled(cfg.petVoice);
+    // 语音识别方式（浏览器/服务端）立即生效于下一轮监听
+    voiceRef.current.setEngine(cfg.voiceEngine);
+  };
+
+  /** 应用音乐效果（混响/循环/音高/速率）到 MusicEngine */
+  const handleApplyMusicFx = (fx: MusicFx) => {
+    const music = sceneRef.current?.music;
+    if (!music) return;
+    // 效果器链需要保留轨道既有 eq/compressor，因此走 buildEffects 合成
+    music.setEffects(buildEffects(music.currentTrack, fx));
+    music.setLoop(fx.loop ? { from: 0, to: music.getDuration() } : null);
+    music.setPitch(fx.pitch);
+    music.setRate(fx.rate);
   };
 
   const handleSelectSkin = (colors: { body: string; head: string; ear: string; tail: string; accent: string }) => {
@@ -235,7 +266,12 @@ export default function App() {
         <h1>{t("app.title")}</h1>
         <span className="badge">{t("app.badge")}</span>
         <span className="lang-mode">{bindMode}</span>
-        {listening && <span className="badge voice-on">🎙 聆听中</span>}
+        {voiceStatus !== "idle" && (
+          <span className="badge voice-on">
+            🎙 {t(`voice.${VOICE_STATUS_KEYS[voiceStatus]}`)}
+          </span>
+        )}
+        {voiceMsg && <span className="badge voice-error">⚠ {t(`voice.${voiceMsg}`)}</span>}
         <button className="cb-btn studio-btn" onClick={openStudio}>
           🎨 {t("nav.studio")}
         </button>
@@ -260,6 +296,7 @@ export default function App() {
         onToggleVoice={handleToggleVoice}
         voiceOn={voiceOn}
         onApplyTweaks={(tweaks) => sceneRef.current?.actions.setTweaks(tweaks)}
+        onApplyMusicFx={handleApplyMusicFx}
       />
       <CommandPanel
         lang={lang}
@@ -275,7 +312,10 @@ export default function App() {
       <StudioPanel onPlayAction={handlePlayGenerated} />
       <StorePanel onLoadPack={handleLoadPack} />
       <AdminPanel />
-      {actionLog && <LogPanel log={actionLog} />}
+      {/* 日志目录设置需要回调才能生效：写入 PetActionLog 并落盘 */}
+      {actionLog && (
+        <LogPanel log={actionLog} onSetLogDir={(dir) => actionLog.setLogDir(dir)} />
+      )}
       {usePetCollection.getState().open && (
         <div className="pet-overlay" onClick={() => usePetCollection.getState().setOpen(false)}>
           <div className="pet-panel" onClick={(e) => e.stopPropagation()}>

@@ -5,6 +5,26 @@
 
 const BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8080";
 
+/** 带状态码与机器可读 reason 的 API 错误（服务端降级响应会带 reason，便于本地化提示） */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly reason: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** 语音识别（ASR）结果 */
+export interface VoiceParseResult {
+  text: string;
+  language: string;
+  source: string;
+  status: string;
+}
+
 export interface StoreItem {
   id: string;
   name: string;
@@ -129,13 +149,41 @@ export class ApiClient {
 
     if (!res.ok) {
       let detail = `HTTP ${res.status}`;
+      let reason = "";
       try {
         const j = await res.json();
         detail = j.error ?? j.message ?? detail;
+        reason = j.reason ?? "";
       } catch {
         /* ignore */
       }
-      throw new Error(detail);
+      throw new ApiError(detail, res.status, reason);
+    }
+    return (await res.json()) as T;
+  }
+
+  /** multipart/form-data 请求（文件上传，不能设置 JSON Content-Type） */
+  private async requestForm<T>(path: string, form: FormData): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
+
+    const res = await fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers,
+      body: form,
+    });
+
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      let reason = "";
+      try {
+        const j = await res.json();
+        detail = j.error ?? j.message ?? detail;
+        reason = j.reason ?? "";
+      } catch {
+        /* ignore */
+      }
+      throw new ApiError(detail, res.status, reason);
     }
     return (await res.json()) as T;
   }
@@ -361,6 +409,22 @@ export class ApiClient {
     } catch {
       return [];
     }
+  }
+
+  // ===== 语音识别（本地 VAD 切分后的片段 → 服务端 ASR） =====
+
+  /**
+   * 上传一段语音并识别为文本。
+   * 需登录（服务端走 JWT 鉴权）；未配置 AI_API_KEY / AI 服务未启动时抛出带 reason 的 ApiError。
+   */
+  async parseVoice(
+    audio: Blob,
+    opts?: { language?: string; filename?: string },
+  ): Promise<VoiceParseResult> {
+    const form = new FormData();
+    form.append("audio", audio, opts?.filename ?? "voice.webm");
+    if (opts?.language) form.append("language", opts.language);
+    return this.requestForm<VoiceParseResult>("/api/ai/voice-parse", form);
   }
 }
 

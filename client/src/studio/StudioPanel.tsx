@@ -22,6 +22,9 @@ export function StudioPanel({ onPlayAction }: StudioPanelProps) {
   const ttsRef = useRef<LocalTTS>(new LocalTTS());
   const sfxRef = useRef<LocalSFX>(new LocalSFX());
   const actionGenRef = useRef<StudioActionGen>(new StudioActionGen());
+  // 注意：所有 Hook 必须在任何条件 return 之前调用，否则打开/关闭面板会改变 Hook 调用顺序导致崩溃
+  const [publishMsg, setPublishMsg] = useState("");
+  const [publishPrice, setPublishPrice] = useState("9.9");
 
   if (!store.open) return null;
 
@@ -135,16 +138,13 @@ export function StudioPanel({ onPlayAction }: StudioPanelProps) {
     }
   };
 
-  const [publishMsg, setPublishMsg] = useState("");
-  const [publishPrice, setPublishPrice] = useState("9.9");
-
   /** 一键发布到商店 */
   const handlePublishToStore = async () => {
     try {
-      // 未登录则自动注册体验账号
+      // 不再自动注册「体验账号」：未登录时提示用户先登录
       if (!api.token) {
-        const email = `studio${Date.now()}@hackmagic.com`;
-        await api.register(email, "secret123", "创作者");
+        setPublishMsg("请先登录后再发布（商店面板可登录/注册账号）");
+        return;
       }
       await api.publish({
         name: (store.result.model?.name ?? store.description) || "AI 宠物",

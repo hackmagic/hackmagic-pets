@@ -102,7 +102,24 @@ export class InputManager {
       this.dragDistance = 0;
     };
 
+    /**
+     * 键盘事件是否发生在可编辑控件里。
+     *
+     * 监听挂在 window 上，不加这道闸门的话，用户在聊天框/设置表单里打
+     * d/s/m/q/i 会同时触发宠物命令（跳舞、静音…）—— 在宿主页面里这是严重事故。
+     * 编辑中一律不消费，宠物快捷键只在「焦点不在输入框」时生效。
+     */
+    const isEditing = (node: EventTarget | null): boolean => {
+      if (typeof HTMLElement === "undefined" || !(node instanceof HTMLElement)) return false;
+      const tag = node.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+      return node.isContentEditable;
+    };
+
     const onKey = (e: KeyboardEvent) => {
+      if (isEditing(e.target) || isEditing(document.activeElement)) return;
+      // 带修饰键的组合交给宿主应用，避免抢 Cmd/Ctrl 快捷键
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       this.emit({
         source: "keyboard",
         key: e.key,

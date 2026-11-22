@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { usePetStore } from "../store/petStore";
 import { Lang, LANG_NAMES, supportedLangs } from "../i18n/LanguageAdapter";
 import { ActionTweakPanel } from "./ActionTweakPanel";
+import { MusicFxPanel, type MusicFx } from "./MusicFxPanel";
 
 interface ControlBarProps {
   onPlayAction: (id: string) => void;
@@ -11,6 +12,8 @@ interface ControlBarProps {
   onToggleVoice: () => void;
   voiceOn: boolean;
   onApplyTweaks: (tweaks: { amplitude: number; speed: number }) => void;
+  /** 音乐效果（混响/循环/音高/速率）变化回调 */
+  onApplyMusicFx: (fx: MusicFx) => void;
 }
 
 /** 底部控制栏：动作/音乐/语言/安静模式/动作调节 */
@@ -22,6 +25,7 @@ export function ControlBar({
   onToggleVoice,
   voiceOn,
   onApplyTweaks,
+  onApplyMusicFx,
 }: ControlBarProps) {
   // 标准 useTranslation：语言切换自动重渲染
   const { t } = useTranslation();
@@ -87,11 +91,12 @@ export function ControlBar({
         <button
           className={`cb-btn ${voiceOn ? "active" : ""}`}
           onClick={onToggleVoice}
-          title="语音控制"
+          title={t("footer.voice")}
         >
           {voiceOn ? "🎙" : "🔇"}
         </button>
         <ActionTweakPanel onApplyTweaks={onApplyTweaks} />
+        <MusicFxPanel onApplyFx={onApplyMusicFx} />
       </div>
 
       <div className="cb-group cb-lang">

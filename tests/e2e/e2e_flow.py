@@ -30,6 +30,11 @@ import json
 SERVER = os.environ.get("SERVER_BASE", "http://localhost:8080")
 AI_BASE = os.environ.get("AI_BASE", "http://localhost:8001")
 
+# E2E 凭据一律走环境变量，不在脚本里写死 admin123 / secret123
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@hackmagic.com")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "e2e-admin-pass")
+USER_PASSWORD = os.environ.get("E2E_USER_PASSWORD", "e2e-user-pass")
+
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "ai-service"))
 
 PASS = 0
@@ -77,6 +82,34 @@ def wait_server(url, tries=10):
     return False
 
 
+def http_multipart(url, field, filename, data, content_type, token=None):
+    """multipart/form-data 上传（语音片段等二进制体）"""
+    boundary = "----e2eflow7d1"
+    body = b"".join(
+        [
+            f"--{boundary}\r\n".encode(),
+            f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'.encode(),
+            f"Content-Type: {content_type}\r\n\r\n".encode(),
+            data,
+            f"\r\n--{boundary}--\r\n".encode(),
+        ]
+    )
+    req = urllib.request.Request(url, data=body, method="POST")
+    req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            payload = resp.read().decode()
+            return resp.status, json.loads(payload) if payload else {}
+    except urllib.error.HTTPError as e:
+        payload = e.read().decode()
+        try:
+            return e.code, json.loads(payload)
+        except Exception:
+            return e.code, {"error": payload}
+
+
 def main():
     print("=" * 60)
     print("AI 宠物 · 全链路 E2E 测试")
@@ -121,7 +154,7 @@ def main():
     print("\n[2] 用户认证")
     creator_email = f"creator_{int(time.time())}@e2e.com"
     code, reg = http("POST", f"{SERVER}/api/auth/register", {
-        "email": creator_email, "password": "secret123", "nickname": "E2E创作者"
+        "email": creator_email, "password": USER_PASSWORD, "nickname": "E2E创作者"
     })
     if code == 200:
         creator_token = reg["token"]
@@ -155,8 +188,8 @@ def main():
     # 4. 管理员审核
     print("\n[4] 管理员审核")
     code, login = http("POST", f"{SERVER}/api/auth/login", {
-        "email": os.environ.get("ADMIN_EMAIL", "admin@hackmagic.com"),
-        "password": os.environ.get("ADMIN_PASSWORD", "admin123"),
+        "email": ADMIN_EMAIL,
+        "password": ADMIN_PASSWORD,
     })
     admin_token = login.get("token") if code == 200 else None
     check("管理员登录", bool(admin_token))
@@ -176,7 +209,7 @@ def main():
     if item_id:
         buyer_email = f"buyer_{int(time.time())}@e2e.com"
         code, b_reg = http("POST", f"{SERVER}/api/auth/register", {
-            "email": buyer_email, "password": "secret123", "nickname": "E2E买家"
+            "email": buyer_email, "password": USER_PASSWORD, "nickname": "E2E买家"
         })
         buyer_token = b_reg.get("token") if code == 200 else None
         check("买家注册", bool(buyer_token))
@@ -197,6 +230,32 @@ def main():
             check("作者分成已记录", True, f"{st['settlements'][0]['author_name']} ¥{st['settlements'][0]['amount']}")
         else:
             check("作者分成已记录", st.get("count", 0) > 0, str(st))
+
+    # 8. 语音识别链路（客户端本地 VAD 片段 → 服务端代理 → AI 服务 ASR）
+    print("\n[8] 语音识别链路")
+    if creator_token:
+        fake_audio = b"\x1a\x45\xdf\xa3" + b"\x00" * 4096
+        code, body = http_multipart(
+            f"{SERVER}/api/ai/voice-parse",
+            "audio",
+            "voice.webm",
+            fake_audio,
+            "audio/webm",
+            token=creator_token,
+        )
+        if code == 200:
+            check("语音识别返回文本", bool(body.get("text")), str(body))
+        else:
+            # 默认环境未配置 AI_API_KEY：应为 503 + 机器可读 reason（明确降级，非 500）
+            check(
+                "语音识别降级提示明确",
+                code == 503 and bool(body.get("error")) and bool(body.get("reason")),
+                f"(code={code}, body={body})",
+            )
+        code, _ = http_multipart(
+            f"{SERVER}/api/ai/voice-parse", "audio", "voice.webm", fake_audio, "audio/webm"
+        )
+        check("未认证语音请求被拒", code == 401, f"(code={code})")
 
     # 汇总
     print("\n" + "=" * 60)

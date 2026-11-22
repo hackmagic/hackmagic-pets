@@ -36,6 +36,7 @@ export function LogPanel({ log, onSetLogDir }: LogPanelProps) {
   const [filterAction, setFilterAction] = useState("");
   const [filterSource, setFilterSource] = useState<"" | ActionSource>("");
   const [dir, setDir] = useState(log.getLogDir());
+  const [dirMsg, setDirMsg] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,7 +54,11 @@ export function LogPanel({ log, onSetLogDir }: LogPanelProps) {
   }, [entries]);
 
   const handleSetDir = () => {
-    if (onSetLogDir) onSetLogDir(dir);
+    // 未接线时按钮无反馈，这里给出可见提示
+    if (!onSetLogDir) return;
+    onSetLogDir(dir);
+    setDirMsg(t("log.dirSaved"));
+    setTimeout(() => setDirMsg(""), 2000);
   };
 
   return (
@@ -80,6 +85,7 @@ export function LogPanel({ log, onSetLogDir }: LogPanelProps) {
               <button className="cb-btn sec-btn" onClick={handleSetDir}>{t("log.setDir")}</button>
               <button className="cb-btn sec-btn" onClick={() => log.exportTextFile()}>{t("log.exportTxt")}</button>
               <button className="cb-btn sec-btn" onClick={() => log.exportJson()}>{t("log.exportJson")}</button>
+              {dirMsg && <span className="log-dir-saved">{dirMsg}</span>}
             </div>
 
             {/* 过滤 */}

@@ -74,7 +74,10 @@ export function StorePanel({ onLoadPack }: StorePanelProps) {
   /** 提交评论 */
   const handleReview = async (itemId: string) => {
     try {
-      if (!api.token) await handleRegister();
+      if (!api.token) {
+        setMsg(t("store.loginRequired"));
+        return;
+      }
       await api.createReview(itemId, reviewRating, reviewText);
       setMsg(t("store.reviewDone"));
       setReviewingId(null);
@@ -99,7 +102,10 @@ export function StorePanel({ onLoadPack }: StorePanelProps) {
   /** 切换收藏 */
   const handleToggleFavorite = async (itemId: string) => {
     try {
-      if (!api.token) await handleRegister();
+      if (!api.token) {
+        setMsg(t("store.loginRequired"));
+        return;
+      }
       const now = await api.toggleFavorite(itemId);
       setFavorites((prev) => {
         const next = new Set(prev);
@@ -131,16 +137,7 @@ export function StorePanel({ onLoadPack }: StorePanelProps) {
 
   const handleLogin = async () => {
     try {
-      if (loginEmail.includes("register")) {
-        // 简单注册：邮箱含 register 前缀时走注册
-        await api.register(
-          loginEmail.replace("register:", ""),
-          loginPass,
-          loginEmail.split("@")[0],
-        );
-      } else {
-        await api.login(loginEmail, loginPass);
-      }
+      await api.login(loginEmail, loginPass);
       setMsg(t("store.loginOk"));
       setLoginEmail("");
       setLoginPass("");
@@ -151,11 +148,25 @@ export function StorePanel({ onLoadPack }: StorePanelProps) {
     }
   };
 
+  /**
+   * 注册：使用表单里输入的邮箱/密码。
+   * 不再自动生成 `user{ts}@hackmagic.com` + 硬编码弱口令 `secret123` 的「体验账号」。
+   */
   const handleRegister = async () => {
     try {
-      const email = `user${Date.now()}@hackmagic.com`;
-      await api.register(email, "secret123", "体验用户");
+      const email = loginEmail.trim();
+      if (!email || !loginPass) {
+        setMsg(t("store.loginRequired"));
+        return;
+      }
+      if (loginPass.length < 6) {
+        setMsg(t("store.passwordTooShort"));
+        return;
+      }
+      await api.register(email, loginPass, email.split("@")[0] || "用户");
       setMsg(t("store.registered"));
+      setLoginEmail("");
+      setLoginPass("");
       force((x) => x + 1);
       await refresh();
     } catch (e) {
@@ -166,7 +177,8 @@ export function StorePanel({ onLoadPack }: StorePanelProps) {
   const handlePurchase = async (item: StoreItem) => {
     try {
       if (!api.token) {
-        await handleRegister();
+        setMsg(t("store.loginRequired"));
+        return;
       }
       await api.purchase(item.id);
       setMsg(`${t("store.bought")}: ${item.name}`);
@@ -239,14 +251,11 @@ export function StorePanel({ onLoadPack }: StorePanelProps) {
               <button className="cb-btn sec-btn" onClick={handleLogin}>
                 {t("store.login")}
               </button>
-            </div>
-          ) : (
-            <div className="sec-row">
               <button className="cb-btn sec-btn" onClick={handleRegister}>
                 {t("store.register")}
               </button>
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* 发布 */}

@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import { PetBehavior } from "./PetBehavior";
+import { PetModel } from "./PetModel";
+
+/** 构造被测行为机（PetModel 仅用 THREE 几何体，jsdom 下无需 WebGL） */
+function makeBehavior() {
+  const pet = new PetModel();
+  return { pet, behavior: new PetBehavior(pet) };
+}
+
+describe("PetBehavior 成长系统", () => {
+  it("初始状态：等级 1、信任 0、待机", () => {
+    const { behavior } = makeBehavior();
+    expect(behavior.state).toMatchObject({ level: 1, trust: 0, behavior: "idle" });
+  });
+
+  it("gainTrust 提升信任并累加互动次数", () => {
+    const { behavior } = makeBehavior();
+    behavior.gainTrust(5);
+    expect(behavior.state.trust).toBe(5);
+    expect(behavior.state.interactions).toBe(1);
+  });
+
+  it("信任跨过阈值时升级并触发 onLevelUp", () => {
+    const { behavior } = makeBehavior();
+    const onLevelUp = vi.fn();
+    behavior.onEvent({ onLevelUp });
+    behavior.gainTrust(20);
+    expect(behavior.state.level).toBe(2);
+    expect(onLevelUp).toHaveBeenCalledWith(2);
+  });
+
+  it("信任封顶 100、等级封顶 5", () => {
+    const { behavior } = makeBehavior();
+    behavior.gainTrust(999);
+    expect(behavior.state.trust).toBe(100);
+    expect(behavior.state.level).toBe(5);
+  });
+
+  it("安静模式下 gainTrust 不生效（避免后台刷成长）", () => {
+    const { behavior } = makeBehavior();
+    behavior.setQuiet(true);
+    behavior.gainTrust(10);
+    expect(behavior.state.trust).toBe(0);
+    expect(behavior.state.interactions).toBe(0);
+  });
+
+  it("feed 提升饱食度并加信任", () => {
+    const { behavior } = makeBehavior();
+    behavior.feed(10);
+    expect(behavior.state.satiety).toBe(90);
+    expect(behavior.state.trust).toBe(1.5);
+    expect(behavior.state.mood).toBe("playful");
+  });
+
+  it("pat 提升信任并进入 playful", () => {
+    const { behavior } = makeBehavior();
+    behavior.pat();
+    expect(behavior.state.trust).toBe(1);
+    expect(behavior.state.mood).toBe("playful");
+  });
+});
+
+describe("PetBehavior 状态机", () => {
+  it("setQuiet(true) 清零恶作剧并进入 quiet", () => {
+    const { behavior } = makeBehavior();
+    behavior.state.mischief = 50;
+    behavior.setQuiet(true);
+    expect(behavior.state).toMatchObject({ behavior: "quiet", mischief: 0, mood: "calm" });
+  });
+
+  it("安静模式下 update 不推进无聊度", () => {
+    const { behavior } = makeBehavior();
+    behavior.setQuiet(true);
+    const before = behavior.state.boredom;
+    behavior.update(10);
+    expect(behavior.state.boredom).toBe(before);
+  });
+
+  it("非安静模式下长时间不交互 → 无聊度上升并切到 active", () => {
+    const { behavior } = makeBehavior();
+    behavior.update(45);
+    expect(behavior.state.boredom).toBeGreaterThan(80);
+    expect(behavior.state.behavior).toBe("active");
+  });
+
+  it("拖拽提升能量与恶作剧值", () => {
+    const { behavior } = makeBehavior();
+    const energy = behavior.state.energy;
+    behavior.onDrag(40);
+    expect(behavior.state.energy).toBeGreaterThan(energy);
+    expect(behavior.state.mischief).toBe(2);
+    expect(behavior.state.mood).toBe("excited");
+  });
+
+  it("恶作剧值超阈值时偷吃图标并回调 onEatIcon", () => {
+    const { behavior } = makeBehavior();
+    const onEatIcon = vi.fn();
+    behavior.onEvent({ onEatIcon });
+    behavior.state.mischief = 70;
+    behavior.update(0.5);
+    expect(behavior.state.behavior).toBe("mischief");
+    expect(onEatIcon).toHaveBeenCalled();
+  });
+
+  it("update 驱动关节动画（呼吸缩放发生变化）", () => {
+    const { pet, behavior } = makeBehavior();
+    behavior.update(1);
+    // animate() 每帧按 sin(t*2) 写入呼吸缩放，未执行时应保持 1
+    expect(pet.group.scale.x).not.toBe(1);
+  });
+});
