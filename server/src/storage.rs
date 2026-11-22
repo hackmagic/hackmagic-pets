@@ -38,17 +38,68 @@ impl LocalStorage {
         }
     }
 
-    fn resolve(&self, key: &str) -> PathBuf {
-        // 防路径穿越
-        let clean = key.trim_start_matches('/');
-        self.base_dir.join(clean)
+    /// 解析对象 key → 本地文件路径。
+    ///
+    /// 安全：拒绝 `..`、绝对路径、Windows 盘符/UNC 路径，避免路径穿越读写
+    /// 到 `base_dir` 之外的文件（如 `../../server/.env`）。
+    fn resolve(&self, key: &str) -> std::io::Result<PathBuf> {
+        let clean = validate_key(key)?;
+        Ok(self.base_dir.join(clean))
     }
+}
+
+/// 校验对象 key（纯函数，便于单测）。
+///
+/// 允许 `a/b/c.json` 这类相对 key；拒绝：
+/// - 空 key
+/// - 含 `\0`
+/// - 任一 `..` 片段（含 Windows 会折叠的 `.. ` / `...` 变体）
+/// - Windows 盘符前缀（`C:...`）与 UNC 前缀（`\\\\server\\share`）
+fn validate_key(key: &str) -> std::io::Result<&str> {
+    // UNC 前缀必须在「去掉前导 /」之前判断，否则 `//server/share` 会被当成普通相对 key
+    let raw = key.trim();
+    if raw.is_empty() {
+        return Err(invalid_key("key 不能为空"));
+    }
+    if raw.contains('\0') {
+        return Err(invalid_key("key 含非法字符"));
+    }
+    if raw.starts_with("//") || raw.starts_with("\\\\") {
+        return Err(invalid_key("key 不能是 UNC 路径"));
+    }
+
+    // 允许 `/packs/a.json` 这种带前导斜杠的写法
+    let clean = raw.trim_start_matches('/');
+    if clean.is_empty() {
+        return Err(invalid_key("key 不能为空"));
+    }
+    // 盘符（C:xxx）
+    let bytes = clean.as_bytes();
+    if bytes.len() > 1 && bytes[1] == b':' {
+        return Err(invalid_key("key 不能包含盘符"));
+    }
+    for seg in clean.split(['/', '\\']) {
+        if seg.is_empty() {
+            continue;
+        }
+        // Windows 会忽略片段末尾的空格/点，因此 `.. ` / `...` 都要按 `..` 处理。
+        // 去掉末尾的空格与点后若为空（等价于 "." / ".." / "..."），一律拒绝。
+        let normalized = seg.trim_end_matches([' ', '.']);
+        if seg == ".." || normalized.is_empty() {
+            return Err(invalid_key("key 不能包含上级目录引用"));
+        }
+    }
+    Ok(clean)
+}
+
+fn invalid_key(msg: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, msg.to_string())
 }
 
 #[async_trait::async_trait]
 impl Storage for LocalStorage {
     async fn put(&self, key: &str, data: &[u8], _content_type: &str) -> std::io::Result<String> {
-        let path = self.resolve(key);
+        let path = self.resolve(key)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -57,7 +108,7 @@ impl Storage for LocalStorage {
     }
 
     async fn get(&self, key: &str) -> std::io::Result<Vec<u8>> {
-        std::fs::read(self.resolve(key))
+        std::fs::read(self.resolve(key)?)
     }
 
     fn public_url(&self, key: &str) -> String {
@@ -132,15 +183,15 @@ impl Storage for S3Storage {
             .body(data.to_vec())
             .send()
             .await
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
 
         if resp.status().is_success() {
             Ok(key.to_string())
         } else {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("s3 put failed: {}", resp.status()),
-            ))
+            Err(std::io::Error::other(format!(
+                "s3 put failed: {}",
+                resp.status()
+            )))
         }
     }
 
@@ -150,17 +201,17 @@ impl Storage for S3Storage {
             .get(self.object_url(key))
             .send()
             .await
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            .map_err(std::io::Error::other)?;
         if resp.status().is_success() {
             resp.bytes()
                 .await
                 .map(|b| b.to_vec())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
+                .map_err(std::io::Error::other)
         } else {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("s3 get failed: {}", resp.status()),
-            ))
+            Err(std::io::Error::other(format!(
+                "s3 get failed: {}",
+                resp.status()
+            )))
         }
     }
 
@@ -197,4 +248,48 @@ pub fn create_storage(
 #[allow(dead_code)]
 fn _path_helper(p: &Path) -> String {
     p.to_string_lossy().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_key_accepts_relative_keys() {
+        assert_eq!(validate_key("packs/abc.json").unwrap(), "packs/abc.json");
+        assert_eq!(validate_key("/packs/abc.json").unwrap(), "packs/abc.json");
+        assert_eq!(validate_key("a/b/c.mp3").unwrap(), "a/b/c.mp3");
+        assert_eq!(validate_key("packs\\abc.json").unwrap(), "packs\\abc.json");
+    }
+
+    #[test]
+    fn validate_key_rejects_traversal_and_absolute_paths() {
+        for bad in [
+            "",
+            "   ",
+            "../etc/passwd",
+            "packs/../../server/.env",
+            "packs\\..\\..\\server\\.env",
+            "..",
+            ".. ",
+            "C:\\Windows\\system32\\config",
+            "C:secret.txt",
+            "\\\\server\\share\\x",
+            "//server/share/x",
+            "a/\0/b",
+        ] {
+            assert!(validate_key(bad).is_err(), "key {bad:?} 必须被拒绝");
+        }
+    }
+
+    #[test]
+    fn local_storage_resolve_stays_inside_base_dir() {
+        // 用系统临时目录，避免在仓库里留下测试产物
+        let base = std::env::temp_dir().join("hackmagic-pets-storage-test");
+        let storage = LocalStorage::new(base.to_str().unwrap(), "http://cdn");
+        let path = storage.resolve("packs/abc.json").unwrap();
+        assert!(path.starts_with(&base));
+        assert!(storage.resolve("../escape").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

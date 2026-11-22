@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ApiResult};
-use crate::jwt;
 use crate::models::{User, UserRole};
 use crate::state::AppState;
 
@@ -90,19 +89,26 @@ async fn register(
         created_at: Utc::now().timestamp(),
     };
 
-    // 写入 repo（PG 或内存）
+    // 写入 repo（PG 或内存），repo 为唯一事实来源
     if let Some(repo) = state.repo.as_ref() {
         let _ = repo.create_user(&user).await;
     }
-    // 内存模式同步到 HashMap（兼容其他路由）
-    if !state.repo.as_ref().map(|r| r.is_pg()).unwrap_or(false) {
+    // 同时镜像到内存 HashMap：repo 之外的旧路由（/api/users/me、/api/admin/*）读的是
+    // 这两个 HashMap，若不镜像，PG 模式下会「只有 repo 有数据」→ 404。
+    //
+    // 历史缺陷：此处原为反向条件 `if !repo.is_pg()`，导致 PG 模式跳过镜像，
+    // 而 users.rs 只读 HashMap → 注册成功后 /api/users/me 必 404。
+    // 正确语义是「无论哪种后端都镜像」，内存模式下两者本来就应一致。
+    {
         let mut users = state.users.lock().unwrap();
         let mut email_index = state.email_index.lock().unwrap();
         users.insert(user.id.clone(), user.clone());
         email_index.insert(email.clone(), user.id.clone());
     }
 
-    let token = jwt::create_token(&user.id, &user.email, "user")
+    let token = state
+        .jwt
+        .create_token(&user.id, &user.email, "user")
         .map_err(|e| ApiError::Internal(format!("签发 token 失败: {e}")))?;
 
     Ok(Json(AuthResponse {
@@ -122,25 +128,17 @@ async fn login(
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<Json<AuthResponse>> {
     let email = req.email.trim().to_lowercase();
-    // 优先查 repo
-    let user = if let Some(repo) = state.repo.as_ref() {
-        repo.find_user_by_email(&email).await
-    } else {
-        let user_id = state
-            .email_index
-            .lock()
-            .unwrap()
-            .get(&email)
-            .cloned()
-            .ok_or(ApiError::Unauthorized)?;
-        state
-            .users
-            .lock()
-            .unwrap()
-            .get(&user_id)
-            .cloned()
-    }
-    .ok_or(ApiError::Unauthorized)?;
+    // 优先查 repo（唯一事实来源），未命中时回退内存 HashMap（兼容镜像/种子数据）
+    let from_repo = match state.repo.as_ref() {
+        Some(repo) => repo.find_user_by_email(&email).await,
+        None => None,
+    };
+    let user = from_repo
+        .or_else(|| {
+            let user_id = state.email_index.lock().unwrap().get(&email).cloned()?;
+            state.users.lock().unwrap().get(&user_id).cloned()
+        })
+        .ok_or(ApiError::Unauthorized)?;
 
     let parsed_hash = PasswordHash::new(&user.password_hash)
         .map_err(|_| ApiError::Internal("密码哈希格式错误".to_string()))?;
@@ -153,7 +151,9 @@ async fn login(
     }
 
     let role = if user.role == UserRole::Admin { "admin" } else { "user" };
-    let token = jwt::create_token(&user.id, &user.email, role)
+    let token = state
+        .jwt
+        .create_token(&user.id, &user.email, role)
         .map_err(|e| ApiError::Internal(format!("签发 token 失败: {e}")))?;
 
     Ok(Json(AuthResponse {

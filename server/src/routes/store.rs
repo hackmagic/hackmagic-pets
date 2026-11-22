@@ -1,5 +1,9 @@
 //! 商店系统：创作者发布资产包、审核、购买、下载、特装分成结算
 //! 数据访问统一走 Repository（PG 或内存降级）。
+//!
+//! 付费内容保护：列表/详情/收藏等**公开**接口不返回 `pack_data`（资产包本体），
+//! 只有通过 `GET /api/store/:id/download` 且持有授权时才能取到内容；
+//! 未审核/被驳回/已下架的条目仅作者本人与管理员可见。
 
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
@@ -106,6 +110,8 @@ async fn publish_item(
 }
 
 /// 商店列表（已上架，带 Redis 缓存）
+///
+/// 公开接口：不返回 `pack_data`（付费内容本体）。
 async fn store_list(
     State(state): State<AppState>,
     axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
@@ -124,7 +130,12 @@ async fn store_list(
     }
 
     let repo = get_repo(&state)?;
-    let items = repo.approved_items(filter_type.as_deref()).await;
+    let items: Vec<Value> = repo
+        .approved_items(filter_type.as_deref())
+        .await
+        .iter()
+        .map(public_item)
+        .collect();
 
     let body = json!({ "count": items.len(), "items": items });
     if let Some(cache) = state.cache.as_ref() {
@@ -135,7 +146,25 @@ async fn store_list(
     Ok(Json(body))
 }
 
-/// 我的发布
+/// 公开视图：剥离 `pack_data`（付费内容），保留展示/定价所需字段。
+pub(crate) fn public_item(item: &StoreItem) -> Value {
+    json!({
+        "id": item.id,
+        "name": item.name,
+        "asset_type": item.asset_type,
+        "author_id": item.author_id,
+        "author_name": item.author_name,
+        "price": item.price,
+        "description": item.description,
+        "share_ratio": item.share_ratio,
+        "status": item.status,
+        "sales": item.sales,
+        "revenue": item.revenue,
+        "created_at": item.created_at,
+    })
+}
+
+/// 我的发布（含 pack_data：作者看自己的内容）
 async fn my_items(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<Value>> {
     let repo = get_repo(&state)?;
     let mine = StoreRepo::by_author(repo, &auth.id).await;
@@ -143,13 +172,40 @@ async fn my_items(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Js
 }
 
 /// 详情
+///
+/// - 已上架：任何人可见，但**不含** `pack_data`
+/// - 未上架（待审核/驳回/下架）：仅作者本人与管理员可见
 async fn item_detail(
     State(state): State<AppState>,
+    auth: Option<AuthUser>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let repo = get_repo(&state)?;
     let item = repo.find_store_item(&id).await.ok_or(ApiError::NotFound)?;
-    Ok(Json(json!(item)))
+
+    let viewer = auth.as_ref();
+    if !is_visible(&item, viewer) {
+        // 不泄露「存在但未上架」的信息
+        return Err(ApiError::NotFound);
+    }
+
+    let mut body = public_item(&item);
+    if can_view_full(&item, viewer) {
+        // 作者/管理员可见完整内容，便于预览与审核
+        body["pack_data"] = item.pack_data.clone();
+    }
+    Ok(Json(body))
+}
+
+/// 是否有权查看完整内容（`pack_data`）：作者本人或管理员。
+fn can_view_full(item: &StoreItem, auth: Option<&AuthUser>) -> bool {
+    auth.map(|a| a.is_admin() || a.id == item.author_id)
+        .unwrap_or(false)
+}
+
+/// 对当前访问者是否可见：已上架对所有人可见，其余仅作者/管理员可见。
+pub(crate) fn is_visible(item: &StoreItem, auth: Option<&AuthUser>) -> bool {
+    item.status == StoreStatus::Approved || can_view_full(item, auth)
 }
 
 /// 购买资产包（支付 + 发放授权 + 分成结算）
@@ -170,6 +226,8 @@ async fn purchase_item(
     }
 
     let now = Utc::now().timestamp();
+    // 价格以库存为准，忽略任何客户端传参
+    let amount = item.price;
 
     // 调用支付服务（模拟渠道立即成功）
     let payment_result = {
@@ -180,28 +238,47 @@ async fn purchase_item(
         payment
             .create_payment(&crate::payment::PaymentRequest {
                 order_no: Uuid::new_v4().to_string(),
-                amount: item.price,
+                amount,
                 subject: item.name.clone(),
                 currency: "CNY".to_string(),
             })
             .await
     };
 
+    // 未支付：区分「渠道未实现 / 生产未配置渠道」（服务端侧问题，503）与
+    // 「用户未完成支付」（400），避免把占位渠道的失败误报成用户行为。
     if !payment_result.paid {
+        if let Some(reason) = payment_result.reason.as_deref() {
+            if reason == crate::payment::REASON_CHANNEL_NOT_IMPLEMENTED
+                || reason == crate::payment::REASON_PAYMENT_UNCONFIGURED
+            {
+                return Err(ApiError::ServiceUnavailable {
+                    message: format!(
+                        "支付渠道 {} 不可用，无法完成下单",
+                        payment_result.provider
+                    ),
+                    reason: reason.to_string(),
+                });
+            }
+        }
         return Err(ApiError::BadRequest("支付未完成".to_string()));
     }
 
-    // 创建订单
+    // 创建订单：item 用「购买资源 {id}」格式，与订单授权/退款逻辑保持一致
     let order_id = Uuid::new_v4().to_string();
     let order = Order {
         id: order_id.clone(),
         user_id: auth.id.clone(),
-        item: format!("store:{}", item.name),
-        amount: item.price,
+        item: format!("购买资源 {}", item.id),
+        amount,
         status: OrderStatus::Paid,
         created_at: now,
     };
     repo.create_order(&order).await.map_err(ApiError::internal)?;
+    {
+        let mut orders = state.orders.lock().unwrap();
+        orders.insert(order.id.clone(), order.clone());
+    }
 
     // 发放授权
     let license = License {
@@ -343,4 +420,64 @@ fn parse_type(s: &str) -> ApiResult<AssetType> {
         "pack" | "" => AssetType::Model, // 资产包默认归为 model 类
         _ => return Err(ApiError::BadRequest("未知资源类型".to_string())),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(status: StoreStatus, author_id: &str) -> StoreItem {
+        StoreItem {
+            id: "item-1".to_string(),
+            name: "付费资产包".to_string(),
+            asset_type: AssetType::Model,
+            author_id: author_id.to_string(),
+            author_name: "作者".to_string(),
+            price: 9.9,
+            description: "描述".to_string(),
+            pack_data: json!({"manifest": {"secret": "paid-content"}}),
+            share_ratio: 0.7,
+            status,
+            sales: 0,
+            revenue: 0.0,
+            created_at: 0,
+        }
+    }
+
+    fn user(id: &str, role: &str) -> AuthUser {
+        AuthUser {
+            id: id.to_string(),
+            email: format!("{id}@example.com"),
+            role: role.to_string(),
+        }
+    }
+
+    #[test]
+    fn public_item_never_exposes_pack_data() {
+        let view = public_item(&item(StoreStatus::Approved, "author-1"));
+        assert!(view.get("pack_data").is_none(), "公开视图不得包含资产包内容");
+        assert_eq!(view["id"], json!("item-1"));
+        assert_eq!(view["price"], json!(9.9));
+    }
+
+    #[test]
+    fn pack_data_visible_only_to_author_and_admin() {
+        let pending = item(StoreStatus::Pending, "author-1");
+        assert!(!can_view_full(&pending, None));
+        assert!(!can_view_full(&pending, Some(&user("stranger", "user"))));
+        assert!(can_view_full(&pending, Some(&user("author-1", "user"))));
+        assert!(can_view_full(&pending, Some(&user("admin-9", "admin"))));
+    }
+
+    #[test]
+    fn pending_items_hidden_from_non_owners() {
+        let pending = item(StoreStatus::Pending, "author-1");
+        assert!(!is_visible(&pending, None));
+        assert!(!is_visible(&pending, Some(&user("stranger", "user"))));
+        assert!(is_visible(&pending, Some(&user("author-1", "user"))));
+        assert!(is_visible(&pending, Some(&user("admin-9", "admin"))));
+
+        let approved = item(StoreStatus::Approved, "author-1");
+        assert!(is_visible(&approved, None));
+    }
 }

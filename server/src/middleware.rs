@@ -2,8 +2,9 @@ use async_trait::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::StatusCode;
+
 use crate::error::ApiError;
-use crate::jwt;
+use crate::state::AppState;
 
 /// 从 Authorization header 解析并校验 JWT 的鉴权用户
 #[derive(Debug, Clone)]
@@ -30,15 +31,12 @@ impl AuthUser {
 }
 
 #[async_trait]
-impl<S> FromRequestParts<S> for AuthUser
-where
-    S: Send + Sync,
-{
+impl FromRequestParts<AppState> for AuthUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        _state: &S,
+        state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let header = parts
             .headers
@@ -50,7 +48,8 @@ where
             .strip_prefix("Bearer ")
             .ok_or(ApiError::Unauthorized)?;
 
-        let claims = jwt::decode_token(token).ok_or(ApiError::Unauthorized)?;
+        // 密钥由 AppState 注入；`decode_token` 已含 exp 校验
+        let claims = state.jwt.decode_token(token).ok_or(ApiError::Unauthorized)?;
 
         let now = chrono::Utc::now().timestamp() as usize;
         if claims.exp < now {

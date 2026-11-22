@@ -5,6 +5,7 @@
 //!
 //! - PG 连接成功：读写 PostgreSQL
 //! - PG 未连接：使用进程内内存存储（演示/开发）
+//!
 //! 所有方法均为 async，避免阻塞 runtime。
 //! 部分方法为渐进迁移预留，允许暂时未使用。
 #![allow(dead_code)]
@@ -17,7 +18,8 @@ use sqlx::PgPool;
 
 use crate::db::Database;
 use crate::models::{
-    Asset, AssetType, License, Order, OrderStatus, StoreItem, StoreStatus, User, UserRole,
+    Asset, AssetType, License, Order, OrderStatus, PetMemory, PetProfile, StoreItem, StoreStatus,
+    User, UserRole,
 };
 
 // ============================================================
@@ -30,6 +32,11 @@ pub trait UserRepo: Send + Sync {
     async fn find_by_id(&self, id: &str) -> Option<User>;
     async fn find_by_email(&self, email: &str) -> Option<User>;
     async fn list(&self) -> Vec<User>;
+    /// 管理员 seed 专用 UPSERT：按 email 覆盖密码/昵称/角色。
+    ///
+    /// 用途：迁移脚本预置的占位管理员（`REPLACE_WITH_..._HASH`）需要被真实口令覆盖；
+    /// 普通注册路径仍走 [`UserRepo::create`]，不会覆盖既有账号。
+    async fn upsert_admin(&self, user: &User) -> anyhow::Result<()>;
 }
 
 #[async_trait]
@@ -44,6 +51,8 @@ pub trait LicenseRepo: Send + Sync {
     async fn create(&self, license: &License) -> anyhow::Result<()>;
     async fn has(&self, user_id: &str, asset_id: &str) -> bool;
     async fn by_user(&self, user_id: &str) -> Vec<License>;
+    /// 收回授权（退款/风控用）：删除该用户对该资产的授权
+    async fn revoke(&self, user_id: &str, asset_id: &str) -> anyhow::Result<()>;
 }
 
 #[async_trait]
@@ -65,8 +74,27 @@ pub trait StoreRepo: Send + Sync {
     async fn record_sale(&self, id: &str, revenue: f64) -> anyhow::Result<()>;
 }
 
+/// 宠物云记忆/数字遗产（S 级：数据必须落库，重启不丢）
+///
+/// 表结构见 `migrations/001_init.sql` 的 `pet_profiles` / `pet_memories`：
+/// - profile 以 `user_id` 唯一，写入语义为 UPSERT
+/// - memory 以 `id` 唯一，`embedding vector(1536)` 暂未接入 pgvector，写入 NULL
+#[async_trait]
+pub trait PetRepo: Send + Sync {
+    async fn save_pet_profile(&self, profile: &PetProfile) -> anyhow::Result<()>;
+    async fn find_pet_profile(&self, user_id: &str) -> Option<PetProfile>;
+    async fn save_pet_memory(&self, memory: &PetMemory) -> anyhow::Result<()>;
+    async fn list_pet_memories(&self, user_id: &str) -> Vec<PetMemory>;
+}
+
+/// 单用户记忆保留上限（超出裁剪最旧，与路由层语义一致）
+pub const MAX_PET_MEMORIES: usize = 200;
+
 // 组合 Repository（仅 Repo 实现，避免 blanket 冲突）
-pub trait Repository: UserRepo + AssetRepo + LicenseRepo + OrderRepo + StoreRepo {}
+pub trait Repository:
+    UserRepo + AssetRepo + LicenseRepo + OrderRepo + StoreRepo + PetRepo
+{
+}
 
 // ============================================================
 // 内存实现（降级）
@@ -79,6 +107,10 @@ pub struct MemoryRepo {
     licenses: Arc<Mutex<HashMap<String, License>>>,
     orders: Arc<Mutex<HashMap<String, Order>>>,
     store_items: Arc<Mutex<HashMap<String, StoreItem>>>,
+    /// 宠物档案（user_id -> profile）
+    pet_profiles: Arc<Mutex<HashMap<String, PetProfile>>>,
+    /// 宠物记忆（user_id -> memories）
+    pet_memories: Arc<Mutex<HashMap<String, Vec<PetMemory>>>>,
 }
 
 impl MemoryRepo {
@@ -90,6 +122,8 @@ impl MemoryRepo {
             licenses: Arc::new(Mutex::new(HashMap::new())),
             orders: Arc::new(Mutex::new(HashMap::new())),
             store_items: Arc::new(Mutex::new(HashMap::new())),
+            pet_profiles: Arc::new(Mutex::new(HashMap::new())),
+            pet_memories: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -135,6 +169,17 @@ impl UserRepo for MemoryRepo {
     async fn list(&self) -> Vec<User> {
         self.users.lock().unwrap().values().cloned().collect()
     }
+    async fn upsert_admin(&self, user: &User) -> anyhow::Result<()> {
+        let mut users = self.users.lock().unwrap();
+        let mut idx = self.email_index.lock().unwrap();
+        // 同 email 的旧记录先删除，避免留下两条
+        if let Some(old_id) = idx.get(&user.email.to_lowercase()).cloned() {
+            users.remove(&old_id);
+        }
+        users.insert(user.id.clone(), user.clone());
+        idx.insert(user.email.to_lowercase(), user.id.clone());
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -177,6 +222,11 @@ impl LicenseRepo for MemoryRepo {
             .filter(|l| l.user_id == user_id)
             .cloned()
             .collect()
+    }
+    async fn revoke(&self, user_id: &str, asset_id: &str) -> anyhow::Result<()> {
+        let mut licenses = self.licenses.lock().unwrap();
+        licenses.retain(|_, l| !(l.user_id == user_id && l.asset_id == asset_id));
+        Ok(())
     }
 }
 
@@ -261,6 +311,38 @@ impl StoreRepo for MemoryRepo {
     }
 }
 
+#[async_trait]
+impl PetRepo for MemoryRepo {
+    async fn save_pet_profile(&self, profile: &PetProfile) -> anyhow::Result<()> {
+        self.pet_profiles
+            .lock()
+            .unwrap()
+            .insert(profile.user_id.clone(), profile.clone());
+        Ok(())
+    }
+    async fn find_pet_profile(&self, user_id: &str) -> Option<PetProfile> {
+        self.pet_profiles.lock().unwrap().get(user_id).cloned()
+    }
+    async fn save_pet_memory(&self, memory: &PetMemory) -> anyhow::Result<()> {
+        let mut store = self.pet_memories.lock().unwrap();
+        let list = store.entry(memory.user_id.clone()).or_default();
+        list.push(memory.clone());
+        // 与路由层一致：单用户最多保留 200 条，超出裁剪最旧的
+        if list.len() > MAX_PET_MEMORIES {
+            list.drain(0..list.len() - MAX_PET_MEMORIES);
+        }
+        Ok(())
+    }
+    async fn list_pet_memories(&self, user_id: &str) -> Vec<PetMemory> {
+        self.pet_memories
+            .lock()
+            .unwrap()
+            .get(user_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
 // ============================================================
 // PostgreSQL 实现
 // ============================================================
@@ -336,6 +418,22 @@ impl UserRepo for PgRepo {
         .into_iter()
         .map(user_from_row)
         .collect()
+    }
+    async fn upsert_admin(&self, user: &User) -> anyhow::Result<()> {
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, nickname, role) VALUES ($1,$2,$3,$4,'admin')
+             ON CONFLICT (email) DO UPDATE
+             SET password_hash = EXCLUDED.password_hash,
+                 nickname = EXCLUDED.nickname,
+                 role = 'admin'",
+        )
+        .bind(&user.id)
+        .bind(&user.email)
+        .bind(&user.password_hash)
+        .bind(&user.nickname)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 }
 
@@ -436,6 +534,14 @@ impl LicenseRepo for PgRepo {
         })
         .collect()
     }
+    async fn revoke(&self, user_id: &str, asset_id: &str) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM licenses WHERE user_id = $1 AND asset_id = $2")
+            .bind(user_id)
+            .bind(asset_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
 }
 
 fn order_status_str(s: &OrderStatus) -> &'static str {
@@ -456,6 +562,7 @@ fn order_from_row(r: (String, String, String, f64, String, i64)) -> Order {
         status: match r.4.as_str() {
             "paid" => OrderStatus::Paid,
             "cancelled" => OrderStatus::Cancelled,
+            "refunded" => OrderStatus::Refunded,
             _ => OrderStatus::Pending,
         },
         created_at: r.5,
@@ -629,6 +736,142 @@ impl StoreRepo for PgRepo {
     }
 }
 
+// ---------- 宠物云记忆/数字遗产（PG） ----------
+
+/// `pet_profiles.model_id` / `skin_id` 是 UUID 外键列。
+///
+/// 模型层这两个字段是自由字符串（纯内存演示模式下会是 `asset_1` 这类非 UUID 值），
+/// 因此写入前做一次 UUID 解析：无法解析时写 NULL，避免 PG 报
+/// `invalid input syntax for type uuid`。读取时 NULL 还原为空字符串，保持
+/// 「空串 = 未设置」的既有语义。
+fn parse_uuid_opt(s: &str) -> Option<uuid::Uuid> {
+    if s.is_empty() {
+        return None;
+    }
+    match uuid::Uuid::parse_str(s) {
+        Ok(u) => Some(u),
+        Err(_) => {
+            tracing::warn!("pet profile 字段不是合法 UUID，按 NULL 落库: {s}");
+            None
+        }
+    }
+}
+
+/// `pet_profiles` 查询行：user_id, pet_name, model_id, skin_id, state, config, updated_at
+type PetProfileRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<sqlx::types::Json<serde_json::Value>>,
+    Option<sqlx::types::Json<serde_json::Value>>,
+    i64,
+);
+
+fn pet_profile_from_row(r: PetProfileRow) -> PetProfile {
+    PetProfile {
+        user_id: r.0,
+        pet_name: r.1.unwrap_or_default(),
+        model_id: r.2.unwrap_or_default(),
+        skin_id: r.3.unwrap_or_default(),
+        state: r.4.map(|j| j.0).unwrap_or_else(|| serde_json::json!({})),
+        config: r.5.map(|j| j.0).unwrap_or_else(|| serde_json::json!({})),
+        updated_at: r.6,
+    }
+}
+
+#[async_trait]
+impl PetRepo for PgRepo {
+    async fn save_pet_profile(&self, profile: &PetProfile) -> anyhow::Result<()> {
+        // UPSERT on user_id：与表上 UNIQUE(user_id) 约束一致
+        sqlx::query(
+            "INSERT INTO pet_profiles (user_id, pet_name, model_id, skin_id, state, config, updated_at)
+             VALUES ($1::uuid, $2, $3, $4, $5, $6, to_timestamp($7::double precision))
+             ON CONFLICT (user_id) DO UPDATE SET
+                pet_name   = EXCLUDED.pet_name,
+                model_id   = EXCLUDED.model_id,
+                skin_id    = EXCLUDED.skin_id,
+                state      = EXCLUDED.state,
+                config     = EXCLUDED.config,
+                updated_at = EXCLUDED.updated_at",
+        )
+        .bind(&profile.user_id)
+        .bind(&profile.pet_name)
+        .bind(parse_uuid_opt(&profile.model_id))
+        .bind(parse_uuid_opt(&profile.skin_id))
+        .bind(sqlx::types::Json(&profile.state))
+        .bind(sqlx::types::Json(&profile.config))
+        .bind(profile.updated_at as f64)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn find_pet_profile(&self, user_id: &str) -> Option<PetProfile> {
+        sqlx::query_as::<_, PetProfileRow>(
+            "SELECT user_id::text, pet_name, model_id::text, skin_id::text, state, config,
+                    EXTRACT(EPOCH FROM updated_at)::bigint
+             FROM pet_profiles WHERE user_id = $1::uuid",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()?
+        .map(pet_profile_from_row)
+    }
+
+    async fn save_pet_memory(&self, memory: &PetMemory) -> anyhow::Result<()> {
+        // id 由调用方生成（UUID 字符串）；非法 id 兜底重新生成，避免整条记忆写不进去。
+        let id = uuid::Uuid::parse_str(&memory.id).unwrap_or_else(|_| uuid::Uuid::new_v4());
+        // pet_id 关联 pet_profiles(id)：PetProfile 模型不含 id 字段，改用子查询按 user_id 关联；
+        // 用户尚未保存 profile 时子查询返回 NULL（列本身可空）。
+        // embedding vector(1536) 未接入 pgvector（sqlx 无 vector 类型绑定），写 NULL。
+        sqlx::query(
+            "INSERT INTO pet_memories (id, user_id, pet_id, memory_type, content, embedding, importance, created_at)
+             VALUES (
+                $1, $2::uuid,
+                (SELECT id FROM pet_profiles WHERE user_id = $2::uuid),
+                $3, $4, NULL, $5, to_timestamp($6::double precision)
+             )
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(&memory.user_id)
+        .bind(&memory.memory_type)
+        .bind(&memory.content)
+        .bind(memory.importance as f32)
+        .bind(memory.created_at as f64)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn list_pet_memories(&self, user_id: &str) -> Vec<PetMemory> {
+        sqlx::query_as::<_, (String, String, String, String, f32, i64)>(
+            "SELECT id::text, user_id::text, memory_type, content, importance,
+                    EXTRACT(EPOCH FROM created_at)::bigint
+             FROM pet_memories WHERE user_id = $1::uuid
+             ORDER BY created_at ASC, id ASC
+             LIMIT $2",
+        )
+        .bind(user_id)
+        .bind(MAX_PET_MEMORIES as i64)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| PetMemory {
+            id: r.0,
+            user_id: r.1,
+            memory_type: r.2,
+            content: r.3,
+            importance: r.4 as f64,
+            created_at: r.5,
+        })
+        .collect()
+    }
+}
+
 fn parse_type(s: &str) -> AssetType {
     match s {
         "model" => AssetType::Model,
@@ -713,6 +956,11 @@ impl Repo {
         UserRepo::create(self, user).await
     }
 
+    /// 管理员 seed：按 email UPSERT（覆盖迁移脚本里的占位口令）
+    pub async fn upsert_admin_user(&self, user: &User) -> anyhow::Result<()> {
+        UserRepo::upsert_admin(self, user).await
+    }
+
     pub async fn create_store_item(&self, item: &StoreItem) -> anyhow::Result<()> {
         StoreRepo::create(self, item).await
     }
@@ -731,6 +979,16 @@ impl Repo {
 
     pub async fn has_license(&self, user_id: &str, asset_id: &str) -> bool {
         LicenseRepo::has(self, user_id, asset_id).await
+    }
+
+    /// 收回授权（退款 / 风控）。PG 与内存实现均会真正删除记录。
+    pub async fn revoke_license(&self, user_id: &str, asset_id: &str) -> anyhow::Result<()> {
+        LicenseRepo::revoke(self, user_id, asset_id).await
+    }
+
+    /// 按 id 查内置资源（服务端定价用）
+    pub async fn find_asset(&self, id: &str) -> Option<Asset> {
+        AssetRepo::find_by_id(self, id).await
     }
 
     pub async fn approved_items(&self, asset_type: Option<&str>) -> Vec<StoreItem> {
@@ -756,6 +1014,24 @@ impl Repo {
     pub async fn update_order_status(&self, id: &str, status: OrderStatus) -> anyhow::Result<()> {
         OrderRepo::update_status(self, id, status).await
     }
+
+    // ---------- 宠物云记忆/数字遗产 ----------
+
+    pub async fn save_pet_profile(&self, profile: &PetProfile) -> anyhow::Result<()> {
+        PetRepo::save_pet_profile(self, profile).await
+    }
+
+    pub async fn find_pet_profile(&self, user_id: &str) -> Option<PetProfile> {
+        PetRepo::find_pet_profile(self, user_id).await
+    }
+
+    pub async fn save_pet_memory(&self, memory: &PetMemory) -> anyhow::Result<()> {
+        PetRepo::save_pet_memory(self, memory).await
+    }
+
+    pub async fn list_pet_memories(&self, user_id: &str) -> Vec<PetMemory> {
+        PetRepo::list_pet_memories(self, user_id).await
+    }
 }
 
 macro_rules! impl_repo {
@@ -777,6 +1053,7 @@ impl_repo!(UserRepo;
     find_by_id(id: &str) -> Option<User>;
     find_by_email(email: &str) -> Option<User>;
     list() -> Vec<User>;
+    upsert_admin(user: &User) -> anyhow::Result<()>;
 );
 
 impl_repo!(AssetRepo;
@@ -789,6 +1066,7 @@ impl_repo!(LicenseRepo;
     create(license: &License) -> anyhow::Result<()>;
     has(user_id: &str, asset_id: &str) -> bool;
     by_user(user_id: &str) -> Vec<License>;
+    revoke(user_id: &str, asset_id: &str) -> anyhow::Result<()>;
 );
 
 impl_repo!(OrderRepo;
@@ -808,4 +1086,158 @@ impl_repo!(StoreRepo;
     record_sale(id: &str, revenue: f64) -> anyhow::Result<()>;
 );
 
+impl_repo!(PetRepo;
+    save_pet_profile(profile: &PetProfile) -> anyhow::Result<()>;
+    find_pet_profile(user_id: &str) -> Option<PetProfile>;
+    save_pet_memory(memory: &PetMemory) -> anyhow::Result<()>;
+    list_pet_memories(user_id: &str) -> Vec<PetMemory>;
+);
+
 impl Repository for Repo {}
+
+#[cfg(test)]
+impl Repo {
+    /// 测试用：构造纯内存实现（不连 PG），用于验证「repo 存在」时的路由行为。
+    pub fn memory_for_tests() -> Self {
+        Repo {
+            inner: RepoInner::Memory(Arc::new(MemoryRepo::new())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(user_id: &str, pet_name: &str) -> PetProfile {
+        PetProfile {
+            user_id: user_id.to_string(),
+            pet_name: pet_name.to_string(),
+            model_id: String::new(),
+            skin_id: String::new(),
+            state: serde_json::json!({}),
+            config: serde_json::json!({}),
+            updated_at: 1,
+        }
+    }
+
+    fn memory(user_id: &str, content: &str, created_at: i64) -> PetMemory {
+        PetMemory {
+            id: uuid::Uuid::new_v4().to_string(),
+            user_id: user_id.to_string(),
+            memory_type: "fact".to_string(),
+            content: content.to_string(),
+            importance: 0.5,
+            created_at,
+        }
+    }
+
+    /// 内存实现：profile 以 user_id 为键 UPSERT，不产生重复记录
+    #[tokio::test]
+    async fn memory_repo_pet_profile_upsert_on_user_id() {
+        let repo = MemoryRepo::new();
+        repo.save_pet_profile(&profile("u1", "旧名字")).await.unwrap();
+        repo.save_pet_profile(&profile("u1", "新名字")).await.unwrap();
+
+        let got = repo.find_pet_profile("u1").await.unwrap();
+        assert_eq!(got.pet_name, "新名字");
+        assert!(repo.find_pet_profile("u2").await.is_none());
+    }
+
+    /// 内存实现：记忆按用户隔离，并按写入顺序返回
+    #[tokio::test]
+    async fn memory_repo_pet_memories_isolated_and_ordered() {
+        let repo = MemoryRepo::new();
+        repo.save_pet_memory(&memory("u1", "a", 1)).await.unwrap();
+        repo.save_pet_memory(&memory("u1", "b", 2)).await.unwrap();
+        repo.save_pet_memory(&memory("u2", "c", 3)).await.unwrap();
+
+        let list = repo.list_pet_memories("u1").await;
+        assert_eq!(
+            list.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(),
+            vec!["a", "b"]
+        );
+        assert_eq!(repo.list_pet_memories("u2").await.len(), 1);
+        assert!(repo.list_pet_memories("u3").await.is_empty());
+    }
+
+    /// 内存实现：超过上限裁剪最旧，保留最新 MAX_PET_MEMORIES 条
+    #[tokio::test]
+    async fn memory_repo_pet_memories_capped() {
+        let repo = MemoryRepo::new();
+        for i in 0..(MAX_PET_MEMORIES + 3) {
+            repo.save_pet_memory(&memory("u1", &format!("m{i}"), i as i64))
+                .await
+                .unwrap();
+        }
+        let list = repo.list_pet_memories("u1").await;
+        assert_eq!(list.len(), MAX_PET_MEMORIES);
+        assert_eq!(list.last().unwrap().content, format!("m{}", MAX_PET_MEMORIES + 2));
+    }
+
+    /// 非 UUID 的 model_id/skin_id 在 PG 落库时应降级为 NULL（不 panic）
+    #[test]
+    fn parse_uuid_opt_accepts_only_valid_uuid() {
+        assert!(parse_uuid_opt("").is_none());
+        assert!(parse_uuid_opt("asset_1").is_none());
+        assert!(parse_uuid_opt("6f1c4a1e-0f0e-4a5e-9a2e-1c2b3a4d5e6f").is_some());
+    }
+
+    /// Repo 组合层把 pet 方法转发到内存实现
+    #[tokio::test]
+    async fn repo_facade_forwards_pet_methods() {
+        let repo = Repo {
+            inner: RepoInner::Memory(Arc::new(MemoryRepo::new())),
+        };
+        repo.save_pet_profile(&profile("u1", "小宠")).await.unwrap();
+        assert_eq!(repo.find_pet_profile("u1").await.unwrap().pet_name, "小宠");
+        repo.save_pet_memory(&memory("u1", "x", 1)).await.unwrap();
+        assert_eq!(repo.list_pet_memories("u1").await.len(), 1);
+        assert!(!repo.is_pg());
+    }
+
+    fn license(user_id: &str, asset_id: &str) -> License {
+        License {
+            id: format!("lic_{user_id}_{asset_id}"),
+            user_id: user_id.to_string(),
+            asset_id: asset_id.to_string(),
+            granted_at: 1,
+            expires_at: None,
+        }
+    }
+
+    /// 内存实现：revoke 必须真正删除授权，且不影响其他用户/资产
+    #[tokio::test]
+    async fn memory_repo_license_revoke_is_scoped() {
+        let repo = MemoryRepo::new();
+        LicenseRepo::create(&repo, &license("u1", "a1")).await.unwrap();
+        LicenseRepo::create(&repo, &license("u1", "a2")).await.unwrap();
+        LicenseRepo::create(&repo, &license("u2", "a1")).await.unwrap();
+
+        LicenseRepo::revoke(&repo, "u1", "a1").await.unwrap();
+
+        assert!(
+            !LicenseRepo::has(&repo, "u1", "a1").await,
+            "目标授权必须被收回"
+        );
+        assert!(
+            LicenseRepo::has(&repo, "u1", "a2").await,
+            "同用户其他资产不受影响"
+        );
+        assert!(
+            LicenseRepo::has(&repo, "u2", "a1").await,
+            "其他用户不受影响"
+        );
+        assert_eq!(LicenseRepo::by_user(&repo, "u1").await.len(), 1);
+    }
+
+    /// Repo 组合层转发 revoke（内存后端）
+    #[tokio::test]
+    async fn repo_facade_revoke_license_removes_record() {
+        let repo = Repo::memory_for_tests();
+        repo.create_license(&license("u1", "a1")).await.unwrap();
+        assert!(repo.has_license("u1", "a1").await);
+        repo.revoke_license("u1", "a1").await.unwrap();
+        assert!(!repo.has_license("u1", "a1").await);
+    }
+}

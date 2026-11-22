@@ -15,6 +15,7 @@ pub(crate) struct Metrics {
     active_users: IntGauge,
     orders_total: IntCounter,
     ai_generate_total: IntCounter,
+    voice_asr_total: IntCounter,
     store_purchase_total: IntCounter,
 }
 
@@ -33,6 +34,8 @@ pub(crate) fn get_metrics() -> &'static Metrics {
         let orders_total = IntCounter::new("orders_total", "Total orders").unwrap();
         let ai_generate_total =
             IntCounter::new("ai_generate_total", "Total AI generations").unwrap();
+        let voice_asr_total =
+            IntCounter::new("voice_asr_total", "Total voice ASR requests").unwrap();
         let store_purchase_total =
             IntCounter::new("store_purchase_total", "Total store purchases").unwrap();
 
@@ -40,6 +43,7 @@ pub(crate) fn get_metrics() -> &'static Metrics {
         registry.register(Box::new(active_users.clone())).ok();
         registry.register(Box::new(orders_total.clone())).ok();
         registry.register(Box::new(ai_generate_total.clone())).ok();
+        registry.register(Box::new(voice_asr_total.clone())).ok();
         registry.register(Box::new(store_purchase_total.clone())).ok();
 
         Metrics {
@@ -48,6 +52,7 @@ pub(crate) fn get_metrics() -> &'static Metrics {
             active_users,
             orders_total,
             ai_generate_total,
+            voice_asr_total,
             store_purchase_total,
         }
     })
@@ -80,6 +85,7 @@ async fn metrics_json() -> Json<Value> {
         "active_users": m.active_users.get(),
         "orders_total": m.orders_total.get(),
         "ai_generate_total": m.ai_generate_total.get(),
+        "voice_asr_total": m.voice_asr_total.get(),
         "store_purchase_total": m.store_purchase_total.get(),
     }))
 }
@@ -98,6 +104,9 @@ impl Metrics {
     pub fn inc_ai_generate(&self) {
         self.ai_generate_total.inc();
     }
+    pub fn inc_voice_asr(&self) {
+        self.voice_asr_total.inc();
+    }
     pub fn inc_store_purchase(&self) {
         self.store_purchase_total.inc();
     }
@@ -108,6 +117,19 @@ pub fn record_request() {
     get_metrics().inc_request();
 }
 
+/// 请求计数中间件
+///
+/// 这是 `http_requests_total` 的**唯一写入源**：挂在全局路由最外层，
+/// 每个进入服务的 HTTP 请求（含 4xx/5xx、限流 429、CORS 预检）都会自增一次。
+/// 缺少它时 `/metrics` 的 `http_requests_total` 恒为 0，监控形同虚设。
+pub async fn track_requests(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    record_request();
+    next.run(request).await
+}
+
 /// 记录一次订单（公开便捷方法）
 pub fn inc_order() {
     get_metrics().inc_order();
@@ -116,6 +138,11 @@ pub fn inc_order() {
 /// 记录一次 AI 生成（公开便捷方法）
 pub fn inc_ai_generate() {
     get_metrics().inc_ai_generate();
+}
+
+/// 记录一次语音识别（公开便捷方法）
+pub fn inc_voice_asr() {
+    get_metrics().inc_voice_asr();
 }
 
 /// 记录一次商店购买（公开便捷方法）

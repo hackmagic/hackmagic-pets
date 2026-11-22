@@ -1,6 +1,7 @@
 //! 路由模块聚合
 
 pub mod admin;
+pub mod ai;
 pub mod assets;
 pub mod auth;
 pub mod health;

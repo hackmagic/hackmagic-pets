@@ -82,19 +82,19 @@ fn update_task(state: &Arc<AppState>, task_id: &str, status: &str, result: Optio
 /// 调用 AI 服务生成资产包；失败时本地降级生成占位结果
 async fn call_ai_service(state: &Arc<AppState>, description: &str) -> Result<Value, String> {
     // AI 服务地址（可用环境变量 AI_SERVICE_URL 覆盖）
-    let ai_base = std::env::var("AI_SERVICE_URL")
-        .unwrap_or_else(|_| "http://localhost:8001".to_string());
+    let ai_base = crate::ai_client::service_url();
     let url = format!("{}/studio/generate", ai_base);
 
     let body = json!({ "description": description });
     let client = reqwest::Client::new();
-    match client
+    let mut request = client
         .post(&url)
         .json(&body)
-        .timeout(std::time::Duration::from_secs(30))
-        .send()
-        .await
-    {
+        .timeout(std::time::Duration::from_secs(30));
+    if let Some(token) = crate::ai_client::internal_token() {
+        request = request.header(crate::ai_client::INTERNAL_TOKEN_HEADER, token);
+    }
+    match request.send().await {
         Ok(resp) if resp.status().is_success() => {
             resp.json::<Value>()
                 .await

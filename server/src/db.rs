@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use tracing::{info, warn};
 
 /// 数据库实例封装（支持未连接状态）
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Database {
     pool: Option<PgPool>,
 }
@@ -56,9 +56,4 @@ impl Database {
     }
 }
 
-// 默认内存模式（演示）
-impl Default for Database {
-    fn default() -> Self {
-        Database { pool: None }
-    }
-}
+// 默认内存模式（演示）：由 `#[derive(Default)]` 提供

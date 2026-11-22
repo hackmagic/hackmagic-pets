@@ -73,7 +73,7 @@ pub enum OrderStatus {
 }
 
 /// 订阅计划
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Plan {
     Vip,       // VIP 套装（买断）

@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use crate::cache::Cache;
 use crate::config::Config;
 use crate::db::Database;
+use crate::jwt::JwtService;
 use crate::messaging::SharedPublisher;
 use crate::models::{Asset, AssetType, License, Order, PetMemory, PetProfile, StoreItem, Task, User};
 use crate::payment::PaymentService;
@@ -22,6 +23,8 @@ pub struct AppState {
     pub publisher: Option<SharedPublisher>,
     pub storage: Option<Arc<dyn Storage>>,
     pub payment: Option<Arc<PaymentService>>,
+    /// JWT 签发/校验服务（密钥来自配置，无硬编码默认值）
+    pub jwt: Arc<JwtService>,
     /// 统一持久化访问层（PG 或内存）
     pub repo: Option<Arc<Repo>>,
     pub users: Arc<Mutex<HashMap<String, User>>>,
@@ -54,6 +57,7 @@ impl Default for AppState {
             publisher: None,
             storage: None,
             payment: None,
+            jwt: Arc::new(JwtService::dev()),
             repo: None,
             users: Arc::new(Mutex::new(HashMap::new())),
             email_index: Arc::new(Mutex::new(HashMap::new())),
@@ -77,22 +81,47 @@ impl AppState {
     pub fn new() -> Self {
         let state = Self::default();
         state.seed_assets();
-        state.seed_admin();
+        if let Some(user) = state.build_admin_user() {
+            state.insert_user_mirror(&user);
+        }
         state
     }
 
     /// 生产模式：携带配置 + 数据库连接
-    pub fn new_with_config(config: Config, database: Database) -> Self {
-        let mut state = Self::default();
-        state.config = Some(Arc::new(config));
-        state.database = Some(database);
-        state.payment = Some(Arc::new(PaymentService::from_env()));
+    ///
+    /// 为 async：管理员 seed 需要写入仓储层（PG 模式下不再只写内存 HashMap）。
+    pub async fn new_with_config(config: Config, database: Database) -> Self {
+        let jwt = Arc::new(JwtService::from_config(&config));
+        let mut state = AppState {
+            config: Some(Arc::new(config)),
+            database: Some(database),
+            payment: Some(Arc::new(PaymentService::from_env())),
+            jwt,
+            ..Self::default()
+        };
         // 创建统一持久化层（PG 或内存降级）
         let repo = Arc::new(Repo::from_database(
             state.database.as_ref().unwrap(),
         ));
-        // 内存模式：把种子数据灌入 repo（兼容现有 HashMap 路由）
-        if let Some(mem) = repo.as_memory() {
+        state.repo = Some(repo);
+
+        // 未连接 DB 时预置演示资源（内存模式保证可运行）
+        if !state.database.as_ref().map(|d| d.is_connected()).unwrap_or(false) {
+            state.seed_assets();
+        }
+
+        // 管理员 seed：显式配置 ADMIN_PASSWORD 且非生产环境才创建
+        if let Some(user) = state.build_admin_user() {
+            if let Some(repo) = state.repo.as_ref() {
+                if let Err(e) = repo.upsert_admin_user(&user).await {
+                    tracing::warn!("管理员账号写入仓储失败: {e}");
+                }
+            }
+            state.insert_user_mirror(&user);
+        }
+
+        // 种子数据同步到内存仓储（兼容现有 HashMap 路由）
+        if let Some(mem) = state.repo.as_ref().and_then(|r| r.as_memory()) {
             let users: Vec<User> = {
                 let map = state.users.lock().unwrap();
                 map.values().cloned().collect()
@@ -103,24 +132,6 @@ impl AppState {
             };
             mem.seed(users, assets);
         }
-        state.repo = Some(repo);
-        // 未连接 DB 时仍预置内存数据保证可运行
-        if !state.database.as_ref().map(|d| d.is_connected()).unwrap_or(false) {
-            state.seed_assets();
-            state.seed_admin();
-            // 种子后同步到 repo
-            if let Some(mem) = state.repo.as_ref().and_then(|r| r.as_memory()) {
-                let users: Vec<User> = {
-                    let map = state.users.lock().unwrap();
-                    map.values().cloned().collect()
-                };
-                let assets: Vec<Asset> = {
-                    let map = state.assets.lock().unwrap();
-                    map.values().cloned().collect()
-                };
-                mem.seed(users, assets);
-            }
-        }
         state
     }
 
@@ -130,8 +141,12 @@ impl AppState {
         self.database.as_ref().map(|d| d.is_connected()).unwrap_or(false)
     }
 
-    /// 预置管理员账号 admin@hackmagic.com / admin123
-    fn seed_admin(&self) {
+    /// 构造管理员账号（不落库）。
+    ///
+    /// 安全约束：
+    /// - 只有显式配置了 `ADMIN_PASSWORD` 才会创建，源码里不存在默认口令；
+    /// - 生产环境（`APP_ENV=prod`）永不自动创建，管理员必须在部署时手工开通。
+    fn build_admin_user(&self) -> Option<User> {
         use argon2::{
             password_hash::{PasswordHasher, SaltString},
             Argon2,
@@ -139,21 +154,26 @@ impl AppState {
         use rand_core::OsRng;
         use uuid::Uuid;
 
-        // 从配置读取管理员账号，缺省用默认值
-        let admin_email = self
-            .config
-            .as_ref()
-            .map(|c| c.admin_email.clone())
-            .unwrap_or_else(|| "admin@hackmagic.com".to_string());
-        let admin_password = self
-            .config
-            .as_ref()
-            .map(|c| c.admin_password.clone())
-            .unwrap_or_else(|| "admin123".to_string());
-
-        if self.email_index.lock().unwrap().contains_key(&admin_email) {
-            return;
+        let config = self.config.as_ref()?;
+        if config.is_prod() {
+            return None;
         }
+        let admin_password = config
+            .admin_password
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())?;
+        // 没配口令是「正常情况」（不创建管理员），不打 warning 噪音，改由启动日志提示
+        let admin_email = config.admin_email.clone();
+        if self
+            .email_index
+            .lock()
+            .unwrap()
+            .contains_key(&admin_email.to_lowercase())
+        {
+            return None;
+        }
+
         let salt = SaltString::generate(&mut OsRng);
         let argon2 = Argon2::default();
         let hash = argon2
@@ -161,20 +181,22 @@ impl AppState {
             .map(|h| h.to_string())
             .unwrap_or_default();
 
-        let user = crate::models::User {
+        Some(User {
             id: Uuid::new_v4().to_string(),
-            email: admin_email.clone(),
+            email: admin_email,
             nickname: "管理员".to_string(),
             password_hash: hash,
             role: crate::models::UserRole::Admin,
             created_at: chrono::Utc::now().timestamp(),
-        };
-        {
-            let mut users = self.users.lock().unwrap();
-            let mut email_index = self.email_index.lock().unwrap();
-            users.insert(user.id.clone(), user.clone());
-            email_index.insert(admin_email.clone(), user.id.clone());
-        }
+        })
+    }
+
+    /// 把用户镜像进内存 HashMap（旧路由读这里）
+    fn insert_user_mirror(&self, user: &User) {
+        let mut users = self.users.lock().unwrap();
+        let mut email_index = self.email_index.lock().unwrap();
+        users.insert(user.id.clone(), user.clone());
+        email_index.insert(user.email.to_lowercase(), user.id.clone());
     }
 
     /// 预置一些演示资源
