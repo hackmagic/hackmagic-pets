@@ -11,8 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+# 非 root 运行（最小权限）
+RUN useradd --create-home --uid 10001 appuser
+COPY --chown=appuser:appuser . .
+USER appuser
 
-EXPOSE 8001
 ENV PYTHONUNBUFFERED=1
+# 仅在容器网络内暴露（对外由 Rust 核心服务代理）；不映射到宿主机
+EXPOSE 8001
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]

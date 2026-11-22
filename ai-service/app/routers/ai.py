@@ -17,6 +17,31 @@ from pydantic import BaseModel
 
 router = APIRouter()
 
+# 上传体积上限（防止超大文件打满内存/磁盘）
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_VIDEO_BYTES = 50 * 1024 * 1024
+
+_READ_CHUNK = 1024 * 1024
+
+
+async def _read_limited(upload: UploadFile, limit: int, label: str) -> bytes:
+    """分块读取上传内容，超过 limit 直接 413（不把任意大文件读进内存）。"""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(_READ_CHUNK)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"{label} too large (max {limit // (1024 * 1024)}MB)",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
 # 支持的关节（与前端 PetModel 对齐）
 JOINTS = ["head", "tail", "ear_l", "ear_r", "arm_l", "arm_r", "body"]
 
@@ -81,7 +106,7 @@ async def video_to_action(video: UploadFile = File(...)):
 
     优先用 OpenCV 抽帧分析动作强度与节奏，生成骨骼动作脚本。
     """
-    content = await video.read()
+    content = await _read_limited(video, MAX_VIDEO_BYTES, "video")
     name = _safe_filename(video.filename)
     duration_ms = 0
     fps = 24.0
@@ -173,36 +198,73 @@ async def model_generate(
 
 
 @router.post("/parse/voice")
-async def parse_voice(audio: UploadFile = File(...)):
-    """语音解析：优先线上 ASR（Whisper），缺失时降级。"""
-    content = await audio.read()
+async def parse_voice(
+    audio: UploadFile = File(...),
+    language: str = Form("zh-CN"),
+):
+    """语音解析（ASR）：客户端本地 VAD 切分后的音频片段 → 文本。
+
+    设计约定（客户端与服务端一致）：
+    - `status="ok"`：识别成功，返回 `text`
+    - `status="unavailable"`：ASR 未配置/调用失败，返回机器可读 `reason`
+      （`asr_provider_unconfigured` / `asr_provider_error`），不抛 500，由调用方提示降级
+    - `status="empty"`：ASR 正常但未识别到文本
+    - 空音频直接 400，避免无效上游调用
+    """
+    content = await _read_limited(audio, MAX_AUDIO_BYTES, "audio")
+    filename = _safe_filename(audio.filename)
+    if not content:
+        raise HTTPException(status_code=400, detail="audio is empty")
+
     from ..providers.registry import get_registry
 
     asr = get_registry().get("asr")
-    if asr is not None:
-        try:
-            text = asr.generate(
-                {"audio_bytes": content, "filename": _safe_filename(audio.filename)}
-            )["text"]
-            return {
-                "message": "voice parsed",
-                "text": text,
-                "status": "ok",
-                "source": "online-asr",
-            }
-        except Exception:
-            pass
+    if asr is None:
+        return {
+            "message": "voice parse unavailable",
+            "filename": filename,
+            "language": language,
+            "status": "unavailable",
+            "reason": "asr_provider_unconfigured",
+        }
+
+    try:
+        text = asr.generate(
+            {"audio_bytes": content, "filename": filename, "language": language}
+        )["text"]
+    except Exception as exc:  # provider 调用失败：降级返回而非 500
+        return {
+            "message": "voice parse failed",
+            "filename": filename,
+            "language": language,
+            "status": "unavailable",
+            "reason": "asr_provider_error",
+            "detail": type(exc).__name__,
+        }
+
+    if not str(text).strip():
+        return {
+            "message": "voice parsed but empty",
+            "filename": filename,
+            "language": language,
+            "status": "empty",
+            "reason": "asr_empty_text",
+        }
+
     return {
-        "message": "voice parse endpoint (no provider)",
-        "filename": _safe_filename(audio.filename),
-        "status": "unavailable",
+        "message": "voice parsed",
+        "text": text,
+        "filename": filename,
+        "language": language,
+        "status": "ok",
+        "source": "online-asr",
     }
 
 
 @router.post("/parse/image")
 async def parse_image(image: UploadFile = File(...)):
     """图像解析：优先线上视觉 LLM，缺失时降级。"""
-    content = await image.read()
+    content = await _read_limited(image, MAX_IMAGE_BYTES, "image")
     import base64
 
     from ..providers.registry import get_registry
@@ -260,7 +322,7 @@ async def parse_image(image: UploadFile = File(...)):
 @router.post("/parse/video")
 async def parse_video(video: UploadFile = File(...)):
     """视频解析：优先线上视觉模型分析动作序列。"""
-    content = await video.read()
+    content = await _read_limited(video, MAX_VIDEO_BYTES, "video")
     from ..providers.registry import get_registry
 
     video_provider = get_registry().get("video_action")

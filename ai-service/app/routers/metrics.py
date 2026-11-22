@@ -35,7 +35,7 @@ def add_timing(ms: float) -> None:
 
 
 @router.get("/metrics")
-async def metrics(request: Request) -> PlainTextResponse:
+async def metrics() -> PlainTextResponse:
     with _lock:
         lines = [
             "# HELP ai_generate_total Total AI generations",
@@ -46,7 +46,7 @@ async def metrics(request: Request) -> PlainTextResponse:
             f"ai_generate_failed_total {_counts.get('ai_generate_failed_total', 0)}",
             "# HELP http_requests_total Total HTTP requests",
             "# TYPE http_requests_total counter",
-            f"http_requests_total{_counts.get('http_requests_total', 0)}",
+            f"http_requests_total {_counts.get('http_requests_total', 0)}",
             "# HELP ai_generate_sum_ms Cumulative AI generation ms",
             "# TYPE ai_generate_sum_ms gauge",
             f"ai_generate_sum_ms {_timing.get('ai_generate_sum_ms', 0):.2f}",
