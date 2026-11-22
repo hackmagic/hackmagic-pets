@@ -37,15 +37,20 @@
 ## 3. 认证与鉴权
 
 ### 3.1 认证（JWT）
-- **签发**：登录/注册成功后签发 JWT（HS256）
+- **签发**：登录/注册成功后签发 JWT（HS256），密钥来自 `JWT_SECRET`，**源码中无任何硬编码默认值**
+- **密钥策略**：
+  - `APP_ENV=prod`：启动时 fail-fast 校验——未配置 / 少于 32 字符 / 等于历史示例占位值（含 `change-me`、`placeholder` 等变体）→ 拒绝启动
+  - 非 prod：未配置时使用**进程内随机密钥**（重启后旧 token 自动失效），绝不回落到公开字符串
 - **有效期**：默认 168h（可配 `JWT_EXPIRES_HOURS`）
 - **声明**：`sub`(用户ID)、`email`、`role`、`exp`
-- **校验**：中间件解码 + 验签 + 过期检查
+- **校验**：`JwtService` 解码 + 验签 + 过期检查；不同环境/实例密钥不同则互不通用
+- **管理员创建**：`ADMIN_PASSWORD` 无默认值；仅非 prod 且显式配置时才 seed 管理员（PG 下按 email UPSERT，覆盖迁移脚本里的占位哈希）
 
 ### 3.2 密码安全
 - **算法**：argon2（抗 GPU 爆破）
 - **盐**：随机 SaltString
-- **策略**：长度 ≥ 8，含字母+数字
+- **策略**：注册密码长度 ≥ 6；生产环境 `ADMIN_PASSWORD` 不得为 `admin123` / `password` 等弱口令
+- **客户端**：不内置任何体验/管理员账号口令，示例凭据一律使用占位值
 
 ### 3.3 角色鉴权
 | 角色 | 权限 |
@@ -92,11 +97,19 @@
 
 ### 5.3 金额校验
 - 订单金额由服务端计算，不接受客户端金额
-- 下单→支付→授权的完整事务
+- 具体规则：`vip`/`monthly` 固定价；`asset:{id}`/`store:{id}` 按库内价格；仅 `pay_as_you_go` 采纳客户端 `amount` 并限制 `1.0~10000.0`、四舍五入到分
+- 未上架/不存在的商店商品拒绝下单；下单→支付→授权的完整事务
 
 ### 5.4 回调安全
 - 只信任渠道 IP/签名
-- 回调重放防护
+- 回调重放防护（`timestamp` ±300s）
+- `provider=mock` 仅在非 prod 豁免验签；`/api/pay/mock/:order_no/notify` 在 prod 直接 404
+- 补单统一走 `orders::grant_for_order`，只有 `paid=true` 才发放授权
+- 生产环境未配置支付渠道 → 503 `payment_unconfigured`，占位渠道 → 503 `channel_not_implemented`，两者都**不落单**
+
+### 5.5 退款权限（S 级）
+- 仅 `admin` 可调用 `POST /api/orders/:id/refund`，普通用户 403
+- 退款同时收回授权（`LicenseRepo::revoke`，PG DELETE / 内存 retain），VIP 套装收回该用户全部授权
 
 ---
 
@@ -144,7 +157,8 @@ object-src 'none'; base-uri 'self'; frame-ancestors 'none'
 | **XSS** | CSP + React 自动转义 |
 | **CSRF** | JWT Bearer（非 Cookie），天然防 CSRF |
 | **SQL 注入** | sqlx 参数化查询 |
-| **路径穿越** | 对象存储 key 清洗 |
+| **路径穿越** | 对象 key 拒绝 `..`（含 `.. `/`...` 变体）、盘符、UNC、NUL；上传文件名只保留 ASCII 安全字符 |
+| **CORS** | `CORS_ALLOWED_ORIGINS` 白名单（默认本地客户端 / Tauri 源），不回显任意 Origin |
 | **日志脱敏** | 不记录密码/完整 token |
 | **依赖漏洞** | CI 集成依赖扫描（可加） |
 
@@ -162,6 +176,43 @@ object-src 'none'; base-uri 'self'; frame-ancestors 'none'
 - [ ] 审计日志开启
 - [ ] 依赖漏洞扫描通过
 - [ ] 隐私条款/数据删除权已明确
+
+---
+
+## 10. 2026-10 安全加固记录（S 级整改）
+
+> 对应 `docs/acceptance-log.md` 中 2026-10-27 的验收记录。以下条目均已落地并有自动化测试/实测覆盖。
+
+### 10.1 认证与凭据
+| 问题 | 修复 |
+|------|------|
+| JWT 密钥硬编码在源码 | 改为 `JwtService` + `Config.jwt_secret`；prod fail-fast，dev 随机；删除源码常量 |
+| 默认管理员口令 `admin123` | `ADMIN_PASSWORD` 改为 `Option<String>` 无默认；未配置不创建管理员；prod 弱口令拒绝启动 |
+| 客户端内置体验/管理员口令 | 删除 `AdminPanel` 内置凭据与「使用默认账号」按钮；商店/创作工厂改为「请先登录」 |
+| 迁移脚本占位哈希 | 由 `UserRepo::upsert_admin` 按 email 覆盖真实哈希 |
+
+### 10.2 支付与资损
+- 服务端定价（见 5.3）、mock 仅非 prod、prod mock 回调 404（见 5.4）。
+- 退款仅管理员且强制收回授权（见 5.5）。
+- 支付/回调/授权链路共用 `grant_for_order`，避免两套发放逻辑漂移。
+
+### 10.3 内容与数据
+- 商店公开接口剥离 `pack_data`；未审核内容仅作者/管理员可见（其余 404）。
+- 对象存储 key 与上传文件名双重校验（见第 8 节），上传按用途限制扩展名与体积（`model` 50MB / `audio` 30MB / `skin` 10MB / `pack` 10MB / `action` 5MB），请求体上限 50MB。
+
+### 10.4 服务间通信与网络面
+| 项 | 修复 |
+|----|------|
+| AI 服务无鉴权 | 可选 `AI_INTERNAL_TOKEN`，常量时间比较；服务端调用自动带头；Docker 仅 `expose`，不映射 8001 |
+| AI 服务无限流/超大请求 | 分块读取 + 体积上限，超限 413 |
+| AI 服务 CORS 通配 | 改为 `CORS_ALLOWED_ORIGINS` 白名单 |
+| 服务端 CORS 通配 | 改为 `CORS_ALLOWED_ORIGINS` 白名单（默认 4 个本地/Tauri 源） |
+| AI 容器 root 运行 | Dockerfile 改为非 root 用户 |
+
+### 10.5 未纳入本次范围
+- 登录失败限流 / 账户锁定（第 12 条）
+- 令牌刷新与撤销（第 15 条）
+- 其余低优先级项留待后续迭代
 
 ---
 

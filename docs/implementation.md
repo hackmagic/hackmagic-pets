@@ -1,6 +1,9 @@
 # AI 宠物 · 实现记录
 
-> 版本：v1.0 · 记录全部功能的实际实现状态与运行方式
+> 版本：v1.1 · 记录全部功能的实际实现状态与运行方式
+> 最后核对：2026-10-19（逐条以当前工作区代码为准）
+
+**状态图例**：✅ 已实现且当前可用 · 🟡 部分实现（引擎/接口真实，但缺 UI 入口、缺持久化或依赖外部配置）· ❌ 未实现
 
 ---
 
@@ -12,11 +15,11 @@
 | 宠物 3D 模型与关节 | ✅ 已实现 | `client/src/pet/PetModel.ts` |
 | 3D 渲染场景 | ✅ 已实现 | `client/src/pet/PetScene.ts` |
 | 动作系统 | ✅ 已实现 | `client/src/pet/action/*` |
-| 音乐系统 | ✅ 已实现 | `client/src/music/*` |
+| 音乐系统 | 🟡 引擎已实现，效果器/loop/pitch/trim 无 UI 入口 | `client/src/music/*` |
 | 八音盒联动 | ✅ 已实现 | `client/src/music/MusicBox.ts` |
 | 输入采集/解析 | ✅ 已实现 | `client/src/input/*` |
 | 快速命令系统 | ✅ 已实现 | `client/src/command/*` |
-| 多国 UI/语言适配 | ✅ 已实现（标准 i18next，9 语言） | `client/src/i18n/*` + `client/src/locales/*` |
+| 多国 UI/语言适配 | ✅ 已实现（标准 i18next，13 语言） | `client/src/i18n/*` + `client/src/locales/*` |
 | 语音识别 | ✅ 已实现 | `client/src/voice/*` |
 | 本地文件搜索 | ✅ 已实现 | `client/src/system/LocalSearch.ts` |
 | 安全监控 | ✅ 已实现 | `client/src/system/SecurityMonitor.ts` |
@@ -49,16 +52,16 @@
 | Redis 商店列表缓存 | ✅ 已消费 | `server/src/routes/store.rs` |
 | NATS 任务异步化 | ✅ 已消费 | `server/src/worker.rs` + `routes/tasks.rs` |
 | S3 资产包存储 | ✅ 已消费 | `server/src/routes/store.rs` |
-| 支付 webhook | ✅ 已接入 | `server/src/routes/webhook.rs` |
-| 限流中间件 | ✅ 已接入 | `server/src/rate_limit.rs` |
-| 宠物云记忆/云同步 | ✅ 已接入 | `server/src/routes/pet_memory.rs` |
+| 支付 webhook | ✅ 已接入（HMAC-SHA256 验签 + 300s 防重放） | `server/src/routes/webhook.rs` |
+| 限流中间件 | ✅ 已接入（真实 IP + 可信代理 CIDR + 分片锁） | `server/src/rate_limit.rs` |
+| 宠物云记忆/云同步 | 🟡 接口已接入，**无持久化**（读写 `state.pet_*` HashMap，重启即丢） | `server/src/routes/pet_memory.rs` |
 | 命令中断策略 | ✅ 已实现 | `client/src/command/CommandSystem.ts` |
 | 动作图形化调节器 | ✅ 已实现 | `client/src/ui/ActionTweakPanel.tsx` |
-| 音乐 reverb/淡入淡出/loop | ✅ 已实现 | `client/src/music/MusicEngine.ts` |
-| Studio 一键发布商店 | ✅ 已实现 | `client/src/studio/StudioPanel.tsx` |
+| 音乐 reverb/淡入淡出/loop | ✅ 已实现（`MusicFxPanel.tsx` UI → `App.tsx:222-224` → `setEffects`/`setPitch`/`setRate`） | `client/src/music/MusicEngine.ts` + `client/src/ui/MusicFxPanel.tsx` |
+| Studio 一键发布商店 | ✅ 已实现（`handlePublishToStore` → `api.publish` → `POST /api/store`） | `client/src/studio/StudioPanel.tsx` |
 | AI 多提供商接入层 | ✅ 已升级 | `ai-service/app/providers/config.py` |
-| text-to-3D 建模 | ✅ 已实现 | `ai-service/app/providers/online_3d.py` |
-| 数字遗产（打包/导入） | ✅ 已实现 | `server/src/routes/pet_memory.rs` |
+| text-to-3D 建模 | ✅ 已实现（线上 provider + 参数化降级） | `ai-service/app/providers/online_3d.py` |
+| 数字遗产（打包/导入） | 🟡 接口已实现，**无持久化**（同云记忆，HashMap） | `server/src/routes/pet_memory.rs` |
 | 多宠物切换 + 成长 | ✅ 已实现 | `client/src/ui/PetSelector.tsx` + `PetBehavior.ts` |
 | 可观测性（会话/链路/跨度） | ✅ 已实现 | `ai-service/app/quality/observability.py` |
 | 宠物对话系统 | ✅ 已实现 | `client/src/pet/PetDialogue.ts`（互动回应+语音朗读） |
@@ -69,9 +72,12 @@
 | 文件上传接口 | ✅ 已实现 | `server/src/routes/upload.rs`（对象存储） |
 | 宠物表情系统 | ✅ 已实现 | `client/src/pet/PetModel.ts`（情绪→表情+眨眼） |
 | 商店评论/评分 | ✅ 已实现 | `server/src/routes/reviews.rs` + `client/src/ui/StorePanel.tsx` |
-| 商店收藏/点赞 | ✅ 已实现 | `server/src/routes/favorites.rs` |
-| 用户设置页 | ✅ 已实现 | `client/src/ui/SettingsPanel.tsx` |
+| 商店收藏/点赞 | 🟡 接口已实现，但列表恒为空（`favorites.rs:51` 读 `state.store_items`，无写入点；发布只写 repo） | `server/src/routes/favorites.rs` |
+| 用户设置页 | ✅ 已实现（13 个 `settings.*` key 已补齐 13 语言） | `client/src/ui/SettingsPanel.tsx` |
 | 宠物养成（喂食/抚摸/饱食度） | ✅ 已实现 | `client/src/pet/PetBehavior.ts` |
+| 语音识别闭环（本地 VAD + 服务端 ASR） | ✅ 已实现 | `client/src/voice/*`（VAD/采集/编排）+ `server/src/routes/ai.rs` + `ai-service /ai/parse/voice` |
+| 客户端单元测试（vitest） | ✅ 已建立（7 文件 / 112 用例全通过） | `client/src/**/*.test.ts(x)` |
+| 多语言一致性校验 | ✅ 已建立（13 语言 × 184 key，missing=0 extra=0） | `client/scripts/check-i18n.mjs` |
 
 ---
 
@@ -82,6 +88,8 @@
 cd client
 npm install          # 首次
 npm run dev          # 开发预览 (http://localhost:1420)
+npm test             # 单元测试（vitest，112 用例）
+npm run test:i18n    # 语言包一致性校验（13 语言）
 npm run build        # 生产构建
 npm run tauri dev    # Tauri 桌面应用（需 WebView2）
 ```
@@ -90,14 +98,19 @@ npm run tauri dev    # Tauri 桌面应用（需 WebView2）
 ```bash
 cd server
 cargo run            # 监听 http://0.0.0.0:8080
+cargo test           # 单元测试（29 passed）
 ```
 
 ### 2.3 AI 微服务（Python）
 ```bash
+# 必须用 requirements.txt 锁定环境（pydantic 2.10.4 / fastapi 0.115.6）
+python -m venv .audit-venv
+.audit-venv/Scripts/pip install -r ai-service/requirements.txt pytest httpx
 cd ai-service
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8001
+../.audit-venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8001
 ```
+
+> 用 Anaconda 全局 Python（pydantic 2.8.2）会误报 `name 'Request' is not defined`，详见 `testing-guide.md` 6.3。
 
 ---
 
@@ -135,19 +148,24 @@ uvicorn app.main:app --reload --port 8001
 | GET/POST | `/api/pet/memories` | 宠物云记忆 | JWT |
 | POST | `/api/pet/sync` | 宠物状态云同步 | JWT |
 | GET | `/api/orders/:id` | 订单详情 | JWT |
-| POST | `/api/orders/:id/refund` | 退款（收回授权） | JWT |
+| POST | `/api/orders/:id/refund` | 退款（仅管理员，收回授权） | JWT+Admin |
 | POST | `/api/orders/:id/cancel` | 取消未支付订单 | JWT |
 | POST | `/api/admin/orders/expire` | 超时关闭未支付订单 | JWT+Admin |
 | POST | `/api/upload` | 文件上传（模型/皮肤/音频/动作/包） | JWT |
+| POST | `/api/ai/voice-parse` | 语音识别（本地 VAD 片段 → AI 服务 ASR） | JWT |
+
 
 ### 预置账号
-- **管理员**：`admin@hackmagic.com` / `admin123`（用于审核/管理后台）
+- **管理员**：无内置账号/口令。仅当部署环境显式设置 `ADMIN_EMAIL` 与 `ADMIN_PASSWORD` 且 `APP_ENV != prod` 时，启动阶段才会创建（PG 下 UPSERT 覆盖迁移脚本的占位哈希）。生产环境要求强口令（≥ 32 字符的 `JWT_SECRET`；`ADMIN_PASSWORD` 不得为 `admin123`/`password`），否则拒绝启动。
+- 普通用户：通过 `/api/auth/register` 自助注册，密码 ≥ 6 位。
 
 ### 收费模式
-- **VIP 套装**：`item="vip"` → 解锁全部资源（永久）
-- **月卡**：`item="monthly"` → 30 天授权
-- **按量计费**：`item="pay_as_you_go"` → 充值授权
-- **单资源购买**：`item="asset:{asset_id}"`
+- **VIP 套装**：`item="vip"` → 解锁全部资源（永久），固定 199 元
+- **月卡**：`item="monthly"` → 30 天授权，固定 30 元
+- **按量计费**：`item="pay_as_you_go"` → 充值授权，金额 1.0~10000.0 元
+- **单资源购买**：`item="asset:{asset_id}"` → 按库内 `price` 计价
+- **商店商品**：`item="store:{store_item_id}"` → 按库内 `price` 计价（需已审核上架）
+- 除按量计费外，客户端传入的 `amount` 一律被忽略（服务端定价）
 
 ### AI 服务 API
 | 方法 | 路径 | 说明 |
@@ -200,15 +218,20 @@ uvicorn app.main:app --reload --port 8001
 
 ## 4. 客户端快捷键
 
-| 按键 | 功能 |
-|------|------|
-| `D` | 跳舞 |
-| `S` | 音乐开关 |
-| `M` | 八音盒 |
-| `Q` | 安静模式 |
-| 长按 | 打开命令菜单 |
-| 快速甩动鼠标 | 吐图标 |
-| 双击 | 旋转 |
+> 以 `client/src/input/InputParser.ts:86-103` 的 `parseKey()` 为唯一事实来源（当前映射 5 键）。
+
+| 按键 | 功能 | 状态 |
+|------|------|------|
+| `D` | 跳舞 | ✅ 有效 |
+| `S` | 音乐开关 | ✅ 有效 |
+| `M` | 八音盒 | ✅ 有效 |
+| `Q` | 安静模式 | ✅ 有效 |
+| `I` | idle | 🟡 已映射，但 `dispatchCommand` 无 `idle` 分支 → 无实际效果 |
+| 长按 | 打开命令菜单 | ✅ 有效（手势） |
+| 快速甩动鼠标 | 吐图标 | ✅ 有效（手势） |
+| 双击 | 旋转 | ✅ 有效（`InputManager.ts:98` 发 `doubleTap`，`PetScene.ts:288` 已按 `doubleTap` 判定并 `playById("spin")`） |
+
+**未绑定的已注册命令**：`T` 调皮 / `H` 打招呼 / `Z` 睡觉 / `J` 跳跃 / `C` 清理图标 / `F` 喂食 / `P` 抚摸 —— 已在 `CommandSystem.ts:84-160` 注册为 `key` 触发器，但 `parseKey()` 未映射，键盘按下无响应。可通过命令面板（长按）或语音触发。
 
 ---
 
@@ -221,10 +244,12 @@ uvicorn app.main:app --reload --port 8001
 优先使用 OpenCV 抽帧分析；未安装 opencv 时自动降级为基于视频时长生成动作脚本，保证服务可运行。
 
 ### 八音盒联动
-旋转角速度 → `AudioBufferSourceNode.playbackRate` 线性映射（0.5~2.3 倍速），转得越快音乐越快。
+`PetScene.ts:181` 的 `case "rotate"` 把拖拽位移写入 `pet.group.rotation.y`；`PetScene.ts:418` 每帧 `musicBox.drive(rotation.y)` 读取角速度 → 线性映射到 `AudioBufferSourceNode.playbackRate`（0.5~2.3 倍速），转得越快音乐越快。
 
 ### 语音识别
-基于 Web Speech API，支持唤醒词"小宠"；浏览器不支持时按钮给出提示。
+基于 Web Speech API，支持唤醒词"小宠"；浏览器不支持时自动切换到「服务端 ASR」模式：
+本地 VAD 静音切分（`client/src/voice/VAD.ts` + `VoiceCapture.ts`）→ `POST /api/ai/voice-parse`（JWT 鉴权）
+→ AI 服务 `/ai/parse/voice` → 线上 ASR（Whisper / SenseVoice 等）。未配置 `AI_API_KEY` 时给出明确降级提示。
 
 ### 安全监控
 浏览器环境模拟采样（CPU/内存/网络）；可注入真实系统告警（Tauri 扩展点）。
@@ -234,8 +259,13 @@ uvicorn app.main:app --reload --port 8001
 ## 6. 待办 / 下一步
 
 - [ ] Tauri 图标资源与完整桌面打包
-- [ ] 服务端接入 PostgreSQL（当前为内存存储）
+- [x] ~~服务端接入 PostgreSQL~~ → `repo.rs` 已有 `PgRepo`（真实 sqlx 实现），auth/store/webhook/users/orders/licenses 均已走 repo（内存 HashMap 作降级镜像）；**但管理统计与宠物云记忆仍只读内存**，PG 模式下存在状态分叉（详见 `gap-analysis.md` 一.2）
 - [x] ~~AI 服务接入真实模型~~ → 已接入第三方线上模型（OpenAI 兼容）
 - [x] ~~前端与服务端联通~~ → 商店 API 已打通（登录/购买/下载/发布）
-- [ ] 商店支付接入真实支付渠道（当前为模拟支付）
-- [ ] AI 生成资产一键发布到商店（从 Studio 直接上架）
+- [x] ~~AI 生成资产一键发布到商店~~ → `StudioPanel.tsx:142` `handlePublishToStore` 已实现（未登录自动注册体验账号 → `api.publish` → `POST /api/store`）
+- [ ] 商店支付接入真实支付渠道（当前为模拟支付；webhook 验签已是真实 HMAC-SHA256，但渠道侧签名格式对接未做）
+- [ ] 宠物云记忆/数字遗产落库（当前纯 HashMap，重启即丢，S 级）
+- [ ] 收藏列表接 repo（`state.store_items` 无写入点，当前恒为空）
+- [ ] 管理后台统计改读 repo（PG 模式下恒 0）
+- [ ] 补 `record_request()` 调用点，恢复 `http_requests_total` 指标
+- [ ] 键盘快捷键补齐（`InputParser.parseKey()` 当前仅 4 键有效，`CommandSystem` 已注册 7 个未绑定键）

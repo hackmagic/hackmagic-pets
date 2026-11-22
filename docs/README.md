@@ -3,7 +3,7 @@
 本目录存放 hackmagic-pets 的全部设计文档与规格。
 
 > 🌐 English: 关键文档英文版见 [`docs/en/`](en/)（README / 用户手册）
-> 客户端界面支持 中/英/日 三语切换（见 `client/src/i18n/`）
+> 客户端界面支持 13 种语言切换（zh-CN/zh-TW/en-US/ja-JP/ko-KR/es-ES/fr-FR/de-DE/ru-RU/pt-BR/th-TH/id-ID/vi-VN，见 `client/src/locales/`；每语言 184 个 key，一致性由 `npm run test:i18n` 校验）
 
 ## 概念与设计
 | 文档 | 内容 |
@@ -27,6 +27,8 @@
 | 文档 | 内容 |
 |------|------|
 | [testing-guide.md](testing-guide.md) | 测试指南（AI 全链路 / E2E / 单元） |
+| [acceptance.md](acceptance.md) | **验收文档**（功能完成的验收流程/检查单/分级标准，通过后才可标记完成） |
+| [acceptance-log.md](acceptance-log.md) | 验收记录（每次验收的事实与证据） |
 | [progress-report.md](progress-report.md) | 实际进度报告（诚实盘点完成度） |
 | [gap-analysis.md](gap-analysis.md) | 未完成/未完善项盘点（P0-P3 优先级） |
 | [implementation.md](implementation.md) | 实现记录（API/快捷键/功能清单） |

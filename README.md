@@ -22,16 +22,15 @@ AI 时代的宠物不是"机器"，而是**一段会成长、会记忆、会陪�
 | 宠物行为 | 调皮捣蛋 / 安静模式 / 偷吃图标 / 吐图标 |
 | 动作系统 | 关节控制 / 快捷脚本 / 图形化调节器 / AI 生成动作 |
 | 模型系统 | AI 创建模型 / 导入导出 |
-| 音乐系统 | 导入 / 剪辑 / 音高 / 效果器 / 八音盒联动 |
+| 音乐系统 | 导入 / 剪辑 / 音高 / 速度 / 混响效果器 / 循环片段 / 八音盒联动 |
 | 快速命令 | 最高优先级 / 自定义启动 / 中断策略 |
 | 多国 UI | 13 语言（中简/中繁/英/日/韩/西/法/德/俄/葡/泰/印尼/越南），标准 i18next |
 | 收费体系 | VIP 套装 / 月卡 / 特装分成 / 按量计费 |
-| **创作工厂** | 一句话生成宠物素材（生图/声音/动效/动作/交互），实时预览 |
+| **创作工厂** | 一句话生成宠物素材（生图/声音/动效/动作/交互），实时预览，可一键发布商店 |
 | **商店生态** | 资产包发布 / 审核 / 购买 / 下载，特装分成结算 |
 | 系统功能 | 本地文件搜索 / 指引 / 安全监控 / 配置 |
-| **创作工厂** | 一句话生成宠物素材（生图/声音/动效/动作/交互），实时预览 |
-| **商店生态** | 资产包发布 / 审核 / 购买 / 下载，特装分成结算 |
 | **生产组件** | Redis 缓存 / NATS 队列 / S3 存储 / 支付 / Prometheus 监控 |
+| **质量保障** | Rust 29 单测 · 客户端 112 vitest 用例 · AI 服务 31 pytest · E2E 21+8 |
 
 ## 🏗 技术栈
 
@@ -52,12 +51,15 @@ hackmagic-pets/
 ├── client/           # 桌面客户端 (Tauri v2 + React + Three.js)
 │   └── src/
 │       ├── pet/       # 3D 宠物、行为状态机、动作系统
-│       ├── action/    # 动作脚本与预设
+│       │   └── action/ # 动作脚本与预设
 │       ├── music/     # 音乐引擎、八音盒
 │       ├── input/     # 输入采集与解析
 │       ├── command/   # 快速命令系统
+│       ├── voice/     # 语音识别（VAD 切分 + 采集 + 编排）
+│       ├── studio/    # 创作工厂工作台
+│       ├── api/       # 服务端 API 客户端
 │       ├── i18n/      # 多国语言适配
-│       ├── voice/     # 语音识别
+│       ├── locales/   # 13 语言资源包
 │       ├── system/    # 本地搜索/安全监控/配置
 │       ├── ui/        # 控制栏/命令面板/系统面板
 │       └── store/     # 全局状态 (zustand)
@@ -106,14 +108,39 @@ chmod +x start.sh && ./start.sh --check
 ```bash
 # 服务端
 cd server && cargo run                # http://localhost:8080
-# AI 微服务
-cd ai-service && pip install -r requirements.txt && uvicorn app.main:app --port 8001
+# AI 微服务（必须用 requirements.txt 锁定环境，否则 pydantic 版本会误报）
+python -m venv .audit-venv && .audit-venv/Scripts/pip install -r ai-service/requirements.txt
+cd ai-service && ../.audit-venv/Scripts/python.exe -m uvicorn app.main:app --port 8001
 # 客户端
 cd client && npm install && npm run dev   # http://localhost:1420
 ```
 
+### 本地验证（提交前）
+```bash
+cd server && cargo test && cargo clippy --all-targets -- -D warnings
+cd client && npx tsc --noEmit && npm test && npm run build
+cd ai-service && ../.audit-venv/Scripts/python.exe -m pytest tests/ -q
+```
+> 详见 [测试指南](docs/testing-guide.md) 第 6 节「本地验证命令」。
+
 ### 客户端快捷键
-`D` 跳舞 · `S` 音乐 · `M` 八音盒 · `Q` 安静 · `T` 调皮 · `H` 打招呼 · `Z` 睡觉 · `J` 跳跃 · `C` 清理图标 · `F` 喂食 · `P` 抚摸 · 长按打开命令菜单 · 甩鼠标吐图标 · 📋 查看宠物动作日志 · ⚙️ 设置
+
+> 以下为**当前代码真实可用**的映射，以 `client/src/input/InputParser.ts:86-103` 的 `parseKey()` 为准。
+
+| 按键 | 功能 | 说明 |
+|------|------|------|
+| `D` | 跳舞 | ✅ 有效 |
+| `S` | 音乐开关 | ✅ 有效 |
+| `M` | 八音盒模式 | ✅ 有效 |
+| `Q` | 安静模式 | ✅ 有效 |
+| `I` | idle | 🟡 已映射，但 `dispatchCommand` 无 `idle` 分支 → 无实际效果 |
+| 长按 | 打开命令菜单 | ✅ 有效（手势触发，非按键） |
+| 快速甩动鼠标 | 吐图标 | ✅ 有效（手势触发，非按键） |
+| 双击宠物 | 旋转 | ✅ 有效（手势触发，非按键） |
+
+**已知限制**：`T`（调皮）/`H`（打招呼）/`Z`（睡觉）/`J`（跳跃）/`C`（清理图标）/`F`（喂食）/`P`（抚摸）虽已在 `client/src/command/CommandSystem.ts` 注册为命令触发器，但 `InputParser.parseKey()` 未映射这些键 → **键盘按下无响应**。这些命令当前只能通过命令面板（长按）或语音触发。
+
+其他入口：🎙 语音（Web Speech 优先，不支持时自动服务端识别 + 本地静音切分）· 🎛 音乐音效（混响/循环/音高/速度）· 📋 查看宠物动作日志 · ⚙️ 设置
 
 ## 📄 License
 

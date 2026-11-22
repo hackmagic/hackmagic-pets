@@ -20,7 +20,7 @@
 `POST /api/auth/register`
 ```json
 // 请求
-{ "email": "user@test.com", "password": "secret123", "nickname": "小粉" }
+{ "email": "user@test.com", "password": "<至少 6 位的强口令>", "nickname": "小粉" }
 // 响应
 { "token": "eyJ...", "user": { "id": "...", "email": "...", "nickname": "小粉", "role": "user" } }
 ```
@@ -28,7 +28,7 @@
 **登录**
 `POST /api/auth/login`
 ```json
-{ "email": "user@test.com", "password": "secret123" }
+{ "email": "user@test.com", "password": "<注册时使用的口令>" }
 // 同注册响应结构
 ```
 
@@ -59,25 +59,65 @@
 ```json
 { "asset_id": "...", "owned": true }
 ```
+> 授权唯一事实来源为 `licenses`（PG）或内存镜像；退款会删除对应记录，`owned` 立即变 `false`。
 
 ### 1.5 订单/收费
 
-**创建订单**（VIP/月卡/按量/单资源）
+**创建订单**（VIP/月卡/按量/单资源/商店商品）
 `POST /api/orders` 🔒
 ```json
 // 请求
 { "item": "vip" }
-// 可选 item: vip / monthly / pay_as_you_go / asset:{id}
+// item 取值：
+//   vip | monthly | pay_as_you_go
+//   asset:{asset_id}   —— 购买平台资源
+//   store:{store_item_id} —— 购买商店商品（必须已审核上架）
 // 响应
 {
-  "order": { "id": "...", "item": "vip", "amount": 199, "status": "paid" },
+  "order": { "id": "...", "item": "VIP 套装", "amount": 199, "status": "paid" },
   "pay_url": null, "provider": "mock",
   "message": "支付成功，已发放授权"
 }
 ```
 
+**服务端定价（S 级，2026-10 加固）**
+
+| item | 金额来源 |
+|------|----------|
+| `vip` / `monthly` | 服务端固定价（199 / 30），客户端 `amount` 被忽略 |
+| `pay_as_you_go` | 采纳客户端 `amount`，限定 `1.0 ~ 10000.0`，四舍五入到分 |
+| `asset:{id}` | 按 `assets.price` 查库取价，客户端 `amount` 被忽略 |
+| `store:{id}` | 按 `store_items.price` 查库取价；未审核/已下架返回 400，客户端 `amount` 被忽略 |
+
+> 客户端只需传 `item`，**不要**再传价格。历史版本可直接传 `amount: 0.01` 买走 199 元 VIP，该缺陷已修复并有单测 `fixed_price_items_ignore_client_amount` 覆盖。
+
+| 状态 | reason | 触发条件 |
+|------|--------|----------|
+| 200 | - | 下单成功（`status=paid` 或 `pending`） |
+| 400 | - | 商品不存在 / 未上架 / 按量金额越界 |
+| 503 | `payment_unconfigured` | 生产环境未配置任何支付渠道，**不落单** |
+| 503 | `channel_not_implemented` | 渠道为占位实现（wechat/alipay 等），**不落单** |
+
 **我的订单**
 `GET /api/orders` 🔒
+
+**订单详情**
+`GET /api/orders/:id` 🔒（仅本人或管理员）
+
+**退款**（仅管理员）
+`POST /api/orders/:id/refund` 🔒🔑
+```json
+// 响应
+{
+  "message": "退款成功，已收回授权",
+  "order_id": "...",
+  "refunded_amount": 9.9,
+  "revoked_assets": ["<asset_id>"]
+}
+```
+- 普通用户调用返回 **403**（S 级：退款属资损操作）。
+- 退款会同步删除 `licenses` 记录：`VIP 套装` 收回该用户全部授权；`购买资源 {id}` 收回单个资产。
+- 非已支付订单返回 400；订单不存在返回 404。
 
 ### 1.6 商店
 
@@ -106,6 +146,12 @@
 
 **详情**
 `GET /api/store/:id`
+
+**付费内容保护（S 级，2026-10 加固）**
+
+- `GET /api/store`、`GET /api/store/:id`、收藏列表等**公开接口一律不返回 `pack_data`**（资产包本体），只有 `GET /api/store/:id/download` 且持有授权时才可取到内容。
+- 未审核 / 已驳回 / 已下架的条目仅**作者本人与管理员**可见；其他访问者统一得到 **404**（不泄露条目是否存在），作者/管理员才看得到含 `pack_data` 的完整对象。
+- 资产包本体是付费内容，客户端不应展示或缓存 `pack_data`。
 
 **购买**
 `POST /api/store/:id/purchase` 🔒
@@ -181,14 +227,85 @@
 **支付回调**
 `POST /api/webhook/payment`
 ```json
-{ "order_no": "...", "paid": true, "provider": "mock", "provider_txn": "...", "signature": "" }
-// 响应：{ "message": "ok", "order_no": "...", "paid": true }
+{ "order_no": "...", "paid": true, "provider": "mock", "provider_txn": "...", "signature": "", "timestamp": 1730000000 }
+// 响应：{ "message": "ok", "order_no": "...", "provider_txn": "...", "paid": true }
 ```
+
+**验签规则**（S 级安全，2026-10 加固）
+
+| 字段 | 必填 | 说明 |
+|------|------|------|
+| `provider` | 否 | `mock` 且非 prod 环境才可跳过验签 |
+| `signature` | 真实渠道必填 | HMAC-SHA256 小写 hex（可带 `sha256=` 前缀） |
+| `timestamp` | 真实渠道必填 | Unix 秒；与服务器偏差 > 300s 判定为过期/重放 |
+
+待签名串为 `{order_no}.{paid}.{timestamp}`，字段用单个英文句点连接，不排序、不 URL 编码、不追加换行：
+
+```
+payload   = "order_123.true.1730000000"
+signature = hex(HMAC-SHA256(PAYMENT_WEBHOOK_SECRET, payload))
+```
+
+服务端用 `hmac` crate 的 `verify_slice` 做常量时间比较，避免时序侧信道。
+
+| 状态 | reason / 说明 | 触发条件 |
+|------|---------------|----------|
+| 200 | `{"message":"ok"}` | 验签通过（或非 prod 的 mock 渠道） |
+| 503 | `webhook_secret_unconfigured` | 未配置 `PAYMENT_WEBHOOK_SECRET`，**拒绝处理而非放行** |
+| 400 | `缺少 timestamp，无法做重放防护` | 真实渠道未带 `timestamp` |
+| 403 | `回调时间戳超出允许窗口（±300 秒）` | 时间戳过期或来自未来，疑似重放 |
+| 403 | `签名校验失败` | 签名格式非法或不匹配 |
+
+> ⚠️ 破坏性变更：旧版仅校验 `signature` 非空、且 `provider == "mock"` 时完全跳过验签，任何人可伪造支付成功回调。现在 `provider == "mock"` 只在 `APP_ENV != prod` 时豁免，生产环境必须真实签名。渠道对接方需同步改造签名逻辑。
 
 **Mock 支付通知**
 `POST /api/pay/mock/:order_no/notify`
 
-### 1.10 管理后台（需 admin）
+演示用：按 `order_no` 查订单 → 标记已支付 → 补单统一走 `orders::grant_for_order`（仅 `paid=true` 才发授权），若 `order.item` 形如 `购买资源 {asset_id}` 则发放对应授权。订单不存在返回 404。
+
+> **生产环境该端点直接 404**（`mock_notify_enabled` 仅 `APP_ENV != prod` 为真），避免任何人用 mock 通知伪造到账。
+
+### 1.10 文件上传（通用）
+
+`POST /api/upload` 🔒（multipart：`type` 为用途，`file` 为文件）
+
+| `type` | 存储前缀 | 允许扩展名 | 单文件上限 |
+|--------|----------|------------|------------|
+| `model` | `models/` | `glb` `gltf` | 50 MB |
+| `skin` | `skins/` | `png` `jpg` `jpeg` `webp` | 10 MB |
+| `audio` | `audio/` | `mp3` `wav` `ogg` `m4a` | 30 MB |
+| `action` | `actions/` | `json` | 5 MB |
+| `pack` | `packs/` | `json` | 10 MB |
+
+```json
+// 响应
+{ "key": "models/<uuid>/evil.glb", "url": "http://...", "size": 7, "usage": "model" }
+```
+
+- 存储 key 固定为 `<prefix>/<用户 UUID>/<清洗后的文件名>`，用户无法指定路径。
+- 文件名只保留 ASCII 字母数字与 `._-`，目录部分被丢弃（`../../evil.glb` → `evil.glb`）。
+- 未知 `type`、非白名单扩展名、空文件、超过上限均返回 **400**；请求体整体超过 50 MB 由 `DefaultBodyLimit` 直接拒绝。
+
+### 1.11 AI 能力代理（语音 ASR）
+
+**语音识别**（客户端本地 VAD 静音切分后的片段 → AI 服务 `/ai/parse/voice`）
+`POST /api/ai/voice-parse` 🔒（multipart：字段 `audio` 为音频 Blob，可选 `language` 如 `zh-CN`）
+```json
+// 成功
+{ "message": "ok", "text": "跳舞", "language": "zh-CN", "source": "online-asr", "status": "ok" }
+// 降级（503，机器可读 reason，供客户端本地化提示，不抛 500）
+{ "error": "服务端语音识别不可用（未配置 AI_API_KEY）", "code": 503, "reason": "asr_unavailable" }
+```
+| 状态 | reason | 含义 |
+|------|--------|------|
+| 200 | - | 识别成功，`text` 非空 |
+| 503 | `asr_unavailable` | AI 服务在线，但未配置 `AI_API_KEY` / 调用失败 |
+| 503 | `ai_service_down` | AI 服务未启动 / 网络不通 / 返回非 2xx |
+| 503 | `asr_empty` | ASR 正常但未识别到文本 |
+| 400 | - | 空音频 / 超限（>10MB）/ 非音频类型 |
+| 401 | - | 未认证 |
+
+### 1.12 管理后台（需 admin）
 
 **统计**
 `GET /api/admin/stats` 🔒🔑
@@ -207,13 +324,21 @@
 **分成结算**
 `GET /api/admin/settlements` 🔒🔑
 
-### 1.11 监控
+### 1.13 监控
 `GET /metrics`（Prometheus 格式）
 `GET /api/metrics`（JSON 格式）
 
 ---
 
 ## 2. AI 服务接口
+
+> **鉴权**：AI 服务不对公网开放（Docker 中仅 `expose 8001`，不映射宿主机端口）。
+> 配置了 `AI_INTERNAL_TOKEN` 时，除 `GET /ai/health` 与 `GET /metrics` 外的所有接口都必须带
+> `X-Internal-Token: <AI_INTERNAL_TOKEN>`，缺失或错误返回 **401**（常量时间比较）。
+> 服务端调用 AI 服务时自动携带该头。
+>
+> **CORS**：仅允许 `CORS_ALLOWED_ORIGINS` 白名单（默认本地客户端 / Tauri 源，与服务端同名变量），不返回通配符。
+> **请求体**：解析类接口分块读取并限制体积，超限返回 **413**。
 
 ### 2.1 基础
 `GET /ai/health` → `{ "service": "hackmagic-pets-ai-service", "status": "ok" }`
@@ -287,7 +412,7 @@
 `GET /observability/export`
 
 ### 2.6 解析
-`POST /ai/parse/voice`（multipart `audio`）
+`POST /ai/parse/voice`（multipart `audio` + 可选 `language`）：ASR；空音频 400；未配置 `AI_API_KEY` 返回 `status=unavailable + reason`（不抛 500）；识别为空 `status=empty`
 `POST /ai/parse/image`（multipart `image`）
 `POST /ai/parse/video`（multipart `video`）
 
@@ -310,10 +435,12 @@
 |--------|------|
 | 400 | 参数错误 |
 | 401 | 未认证/token 无效 |
-| 403 | 无权限（含未购买） |
-| 404 | 资源不存在 |
+| 403 | 无权限（含未购买、非管理员退款） |
+| 404 | 资源不存在（含未审核商店条目对非作者隐藏） |
+| 413 | 请求体/上传文件超限 |
 | 429 | 请求过于频繁（限流） |
 | 500 | 服务器错误 |
+| 503 | 依赖不可用；带机器可读 `reason`（`payment_unconfigured` / `channel_not_implemented` / `asr_unavailable` / `ai_service_down` / `webhook_secret_unconfigured` 等） |
 
 ---
 

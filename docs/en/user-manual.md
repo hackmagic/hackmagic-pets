@@ -82,8 +82,9 @@ Click 🛍 **Store**:
 - **Publish**: publish your creations, set price and share ratio
 
 ### Account
-- Auto-register a trial account on first action (or login manually)
-- Admin: `admin@hackmagic.com` / `admin123` (review items)
+- **Login required**: publishing and buying in the store/studio require a signed-in session; when signed out the UI shows "Please sign in first" (no auto-registration anymore)
+- Register with an email and a password (at least 6 characters)
+- Admin: created only when the deployment explicitly sets `ADMIN_EMAIL` + `ADMIN_PASSWORD`; there is **no built-in default credential**. Admins review items and process refunds.
 
 ---
 

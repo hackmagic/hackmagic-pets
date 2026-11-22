@@ -1,10 +1,14 @@
 # AI 宠物 · 实际进度报告
 
-> 版本：v1.0 · 基于真实代码核查（非文档宣称），诚实评估各模块完成度。
-> 评定标准：
-> - ✅ **完成**：代码真实可运行，有测试/实测验证
-> - 🟡 **半成品**：有实现，但依赖外部条件（如 API Key）或未完全接线
-> - ❌ **未完成**：只有骨架/占位/TODO
+> 版本：v3.0 · 2026-10-19 修复后复核（基于真实代码 + 实跑验证，非文档宣称）
+> 评定标准（按 [acceptance.md](acceptance.md) 门禁）：
+> - ✅ **完成**：代码真实可运行，**走完 6 步验收流程**并在 [acceptance-log.md](acceptance-log.md) 留有证据
+> - 🟡 **半成品**：有实现，但依赖外部条件、未完全接线、或用户不可达
+> - ❌ **未完成**：只有骨架/占位/TODO，或存在阻断性缺陷
+>
+> ⚠️ **v3.0 修订说明**：v2.0 记录的 11 项 S 级/P0/P1 缺陷已在 v3.0 全部修复并实跑验证。
+> 本版状态由 Lead 逐条复跑确认，不是转述他人报告。v2.0 的核查证据见
+> [status-audit-2026-10-19.md](status-audit-2026-10-19.md)（该文件记录的是**修复前**状态，保留作历史）。
 
 ---
 
@@ -12,64 +16,75 @@
 
 | 模块 | 完成度 | 说明 |
 |------|--------|------|
-| **服务端核心**（用户/鉴权/商店/订单/授权/分成） | ✅ 90% | 全接口实测通过，内存存储（DB 可切换） |
-| **管理后台**（审核/看板/用户/结算） | ✅ 100% | 本轮新增客户端面板，端到端实测（含权限守卫） |
-| **Repository 持久化** | ✅ 85% | PG 双通道实现，本地默认走内存 |
+| **服务端核心**（用户/鉴权/商店/订单/授权/分成） | ✅ 90% | 全链路实测通过；授权校验与下载鉴权结论已统一；auth 反向条件已修；2026-10 完成 JWT/定价/退款/脱敏加固 |
+| **管理后台**（审核/看板/用户/结算） | 🟡 85% | 面板端到端可用；`isAdmin` 仅在模块加载时求值一次，账号切换不同步 |
+| **Repository 持久化** | ✅ 90% | PG 双通道；宠物云记忆/数字遗产已接入 repo；订单/授权双写 |
 | **缓存/队列/存储接入** | 🟡 70% | 实现真实，本地默认降级（需 docker 才激活） |
-| **支付** | 🟡 50% | 模拟支付全通；微信/支付宝/Stripe 为占位 |
+| **支付** | 🟡 55% | mock 可用；webhook 真实 HMAC 验签已落地；服务端定价 + 仅管理员退款 + prod 关闭 mock；微信/支付宝/Stripe 未实现但**状态诚实可观测** |
 | **AI 线上模型** | 🟡 60% | Provider 真实，默认走降级（需 API Key） |
-| **客户端宠物**（渲染/行为/动作/成长） | ✅ 80% | 核心可玩，趣味功能已接线 |
-| **客户端音乐** | ✅ 85% | Web Audio 真实实现 |
-| **AI 全链路测试** | ✅ 95% | mock 模型驱动，测试全通过 |
-| **监控告警** | ✅ 80% | 指标/告警规则/看板就绪 |
-| **一键启动/日志** | ✅ 100% | 本报告新增，实测通过 |
+| **客户端宠物**（渲染/行为/动作/成长） | 🟡 80% | 核心可玩、语音闭环真实、手势已对齐；成长数据仍硬编码 |
+| **客户端音乐** | ✅ 85% | Web Audio 引擎真实 + `MusicFxPanel` 已接入 UI；八音盒联动已修复 |
+| **AI 全链路测试** | ✅ 90% | mock 模型驱动，pytest 31/31 通过 |
+| **监控告警** | ✅ 80% | 告警规则/看板就绪；`record_request()` 已接入中间件，`http_requests_total` 真实增长；AI `/metrics` 已修 |
+| **一键启动/日志** | 🟡 70% | 动作日志已实现落盘（localStorage 兜底）；Tauri 文件系统落盘未接入 |
 
 ---
 
 ## 二、逐模块诚实评估
 
 ### 服务端（Rust）
+
 | 功能 | 状态 | 证据 |
 |------|------|------|
-| 注册/登录/鉴权（argon2+JWT） | ✅ 完成 | 实测返回 token |
-| 商店发布/审核/购买/下载/分成 | ✅ 完成 | 实测全流程（含作者分成） |
-| VIP/月卡/按量订单 | ✅ 完成 | 实测 |
-| 支付 webhook | 🟡 半成品 | mock 通；真实渠道占位 |
-| 限流中间件 | ✅ 完成 | 已接入，实测放行 |
-| 宠物云记忆/云同步/数字遗产 | ✅ 完成 | 实测保存/读取/遗产导入 |
-| PostgreSQL 落库 | 🟡 半成品 | `repo.rs` 双通道，**本地默认走内存**，需连接 PG |
+| 注册/登录/鉴权（argon2+JWT） | ✅ 完成 | 实测返回 token；`cargo test` 43 通过 |
+| 商店发布/审核/购买/下载/分成 | ✅ 完成 | E2E 21/21 实测全流程（含作者分成） |
+| VIP/月卡/按量订单 | ✅ 完成 | 订单与授权双写 repo；VIP 下单后 4 个 asset 授权全部 `owned:true` |
+| 支付 webhook 验签 | ✅ 完成 | **S 级已修**：真实 HMAC-SHA256 + 300s 防重放 + 常量时间比较；实测未配置 503 / 错签名 403 / 过期 403 / 篡改 403 / 正确签名 200 |
+| 限流中间件 | ✅ 完成 | **S 级已修**：`into_make_service_with_connect_info::<SocketAddr>` + 可信代理 CIDR；实测 IP A 105 次 → 200×100/429×5，IP B 不受影响；伪造 XFF 无法绕过 |
+| 宠物云记忆/云同步/数字遗产 | ✅ 完成 | **S 级已修**：新增 `PetRepo` trait（4 方法）+ PG/内存双实现；实测 29 项持久化断言通过 |
+| 授权校验 | ✅ 完成 | **S 级已修**：`/api/licenses/check` 改 repo 优先；实测购买后 `owned:true` 且与 `download` 结论一致 |
+| 我的收藏 | ✅ 完成 | 已修：`my_favorites` 改从 repo 查商品；实测收藏→列表非空 |
+| PostgreSQL 落库 | 🟡 半成品 | `repo.rs` 双通道；**本地默认走内存**，PG 路径因环境无 PG 未做真库 round-trip |
 | Redis/NATS/S3 消费 | 🟡 半成品 | 实现真实，**本地默认降级**，需 docker compose |
+| 监控指标写入 | ✅ 完成 | 已修：`monitor::track_requests` 中间件挂在最外层；实测 `http_requests_total` 2 → 12 → 15 真实增长 |
+| 管理后台统计 | 🟡 半成品 | `admin.rs` 仍读 HashMap（auth/orders 已双写使其有数据，但未改读 repo） |
 
-**诚实说明**：业务逻辑（auth/store/order）已接到 Repository 层，但**当前本地运行用的是内存实现**，不是真实 PG。真实 PG/Redis/S3 需启动 docker-compose 才生效。这是"可切换但默认演示"的状态。
+**诚实说明**：业务逻辑已全部接到 Repository 层，**但当前本地运行用的是内存实现**，不是真实 PG。真实 PG/Redis/S3 需启动 docker-compose 才生效。这是"可切换但默认演示"的状态。
 
 ### 客户端（React+TS+Three.js）
+
 | 功能 | 状态 | 证据 |
 |------|------|------|
-| 3D 宠物渲染 + 关节 | ✅ 完成 | 实测可渲染/旋转/换肤 |
-| 行为状态机（待机/调皮/安静/主动） | ✅ 完成 | 含偷吃图标/吐图标 |
-| 动作系统（预设/调节器/AI动作） | ✅ 完成 | 编译通过 |
-| 音乐系统（导入/效果器/reverb/loop） | ✅ 完成 | Web Audio 真实 |
-| 八音盒联动 | ✅ 完成 | 旋转→速率映射 |
-| 命令系统（中断策略） | ✅ 完成 | 中断实际生效 |
-| 语音识别 | 🟡 半成品 | Web Speech 可用，VAD/服务端 ASR 未接 |
+| 3D 宠物渲染 + 关节 | ✅ 完成 | 实测 canvas 已渲染、换肤生效 |
+| 行为状态机（待机/调皮/安静/主动） | ✅ 完成 | `PetBehavior.ts:181-197` updateMischief、`:159-166` updateCare；13 个单测 |
+| 动作系统（预设/调节器/AI动作） | ✅ 完成 | `ActionSystem.ts:32-34` setTweaks 生效；唯一 TODO 是 `:160-163` loadCustomScript |
+| 音乐系统（导入/效果器/reverb/loop） | ✅ 完成 | 引擎真实（`MusicEngine.ts:103-193`）+ `MusicFxPanel.tsx` 已接入 `setEffects`/`setPitch`/`setRate`（`App.tsx:222-224`） |
+| 八音盒联动 | ✅ 完成 | 已修：`PetScene.ts:181` 新增 `case "rotate"` 分支，`:418` `musicBox.drive` 读取 rotation |
+| 命令系统（中断策略） | ✅ 完成 | `CommandSystem.ts:223-227` + `PetScene.ts:66-79` 注入真实实现；10 个单测 |
+| 语音识别 | ✅ 完成 | Web Speech（默认）+ 服务端 ASR（本地 VAD 切分 + `/api/ai/voice-parse` 代理）；E2E 8/8 通过 |
 | 本地搜索/安全监控 | 🟡 半成品 | 浏览器 FS API + 模拟采样 |
-| 创作工厂 Studio | ✅ 完成 | 生图/语音/动作/发布商店 |
-| 多宠物/成长系统 | ✅ 完成 | PetSelector + 信任度养成 |
-| **宠物动作日志** | ✅ 完成 | 本报告新增，记录/查询/导出 |
-| **商店收藏 / 评论列表** | ✅ 完成 | 收藏切换 + 我的收藏视图 + 评论列表展示 |
-| **管理后台面板** | ✅ 完成 | 本轮新增：数据看板/商品审核/用户/分成结算 |
-| 多语言 | ✅ 完成 | 13 种语言（zh-CN/zh-TW/en-US/ja-JP/ko-KR/es-ES/fr-FR/de-DE/ru-RU/pt-BR/th-TH/id-ID/vi-VN） |
+| 创作工厂 Studio | ✅ 完成 | 已修：`StudioPanel.tsx` 所有 Hook 上移到 `if (!store.open) return null` 之前，不再违反 #310；4 个渲染单测 |
+| 多宠物/成长系统 | 🟡 半成品 | 切换/换肤真实；成长数据硬编码（`petCollectionStore.ts:22-47` level 3/1/2、trust 55/10/30），与 `PetBehavior` 的 gainTrust 无同步 |
+| 宠物动作日志 | 🟡 半成品 | 记录/查询/TXT+JSON 导出真实；`persist()` 已实现（批量 20 条 / 1 分钟落盘，localStorage 兜底），`onSetLogDir` 已接线；**Tauri 文件系统落盘未接入** |
+| 商店收藏 / 评论列表 | ✅ 完成 | `StorePanel.tsx:75-112` + 服务端 reviews/favorites 已挂；收藏列表已修 |
+| 管理后台面板 | 🟡 半成品 | 四 tab 端到端可用、权限守卫生效；但 `adminPanelStore.ts:14` isAdmin 仅模块加载时求值一次 |
+| 多语言 | ✅ 完成 | 已修：13 种语言 × **184 key**，`settings.*` 13 个 key 已全部补齐；`npm run test:i18n` 校验 missing=0 extra=0；42 个单测 |
+| 客户端自动化测试 | ✅ 完成 | **已建立**：vitest + @testing-library，7 个测试文件 / **112 用例全通过** |
 
 ### AI 服务（Python）
+
 | 功能 | 状态 | 证据 |
 |------|------|------|
-| Studio 一句话→资产包 | ✅ 完成 | 测试通过 |
+| Studio 一句话→资产包 | ✅ 完成 | E2E 实测生成含模型/动作/音频/交互的资产包 |
 | text-to-3D 建模 | 🟡 半成品 | 真实 provider 需 Key；降级为参数化 |
 | 视频→动作 | 🟡 半成品 | 依赖 opencv，否则简化 |
 | 多提供商接入层 | ✅ 完成 | 4 家预设 |
-| AI 全链路测试 | ✅ 完成 | 9+ 测试通过 |
+| AI 全链路测试 | ✅ 完成 | pytest **31/31 通过**（requirements 锁定环境） |
 | 质量评估/性能/追踪 | ✅ 完成 | 测试通过 |
-| OTel 导出 | ✅ 完成 | 配置端点即启用 |
+| Prometheus 指标端点 | ✅ 完成 | 已修：`metrics.py` 去掉误声明为 query 参数的 `Request`，`GET /metrics` 返回 **200** + 合法文本格式 |
+| OTel 导出 | 🟡 半成品 | 配置端点即启用，但无 Collector 实际部署验证 |
+
+> ⚠️ **环境陷阱**：必须用 `requirements.txt` 锁定环境（pydantic 2.10.4 / fastapi 0.115.6）。用 Anaconda 全局 pydantic 2.8.2 跑 pytest 会 **4 failed / 22 passed / 5 errors**，报 `name 'Request' is not defined` —— 这是 pydantic 版本对 `from __future__ import annotations` 的解析差异，**不是代码缺 import**。
 
 ---
 
@@ -92,38 +107,106 @@ cd ai-service && uvicorn app.main:app --port 8001   # AI 8001
 cd client && npm run dev               # 前端 1420
 ```
 
+### 验证命令（提交前必跑）
+```bash
+cd server && cargo test                                         # 43 passed
+cd server && cargo clippy --all-targets -- -D warnings           # CI 门禁，零 warning
+cd client && npx tsc --noEmit && npm test && npm run test:i18n && npm run build
+cd ai-service && python -m pytest tests/ -q                      # 31 passed（须用锁定环境）
+
+# E2E（需 server:8080 + ai-service:8001）
+python tests/e2e/e2e_flow.py                                     # 21/21
+.audit-venv/Scripts/python.exe tests/e2e/e2e_gaps.py             # 40/40（自起实例）
+.audit-venv/Scripts/python.exe tests/e2e/voice_asr_ok_path.py    # 8/8
+.audit-venv/Scripts/python.exe server/tests/pet_memory_persist_check.py  # 29/29
+```
+
 ---
 
 ## 四、日志系统
 
-宠物动作日志已实现（`client/src/system/PetActionLog.ts`）：
-- **记录**：跳舞/调皮/偷吃图标/吐图标/主动关怀/成长升级/音乐等
-- **目录**：默认 `logs/pet/`，可配置（日志面板可改）
-- **查询**：📋 日志面板，实时显示 + 按动作/来源过滤
-- **导出**：TXT / JSON 导出到本地目录
-- **来源**：区分用户触发 / 宠物主动 / 系统
+宠物动作日志（`client/src/system/PetActionLog.ts`）：
+- **记录**：跳舞/调皮/偷吃图标/吐图标/主动关怀/成长升级/音乐等 —— ✅ 真实
+- **查询**：📋 日志面板，实时显示 + 按动作/来源过滤 —— ✅ 真实
+- **导出**：TXT / JSON 导出（浏览器 `<a download>`）—— ✅ 真实
+- **来源**：区分用户触发 / 宠物主动 / 系统 —— ✅ 真实
+- **持久化**：`persist()` 已实现（累计 20 条或距上次落盘 >1 分钟触发 `flush()`），浏览器环境用 localStorage 兜底；`onSetLogDir` 已接线 —— ✅ 真实
+- **已知限制**：Tauri 桌面环境下的文件系统落盘尚未接入，仅 localStorage + 导出
 
 ---
 
 ## 五、与"理想完成度"的差距
 
+### 2026-10 安全加固（第 1–11、13 项）· 🟡 待第二人复核
+
+> 状态保持 🟡：代码与四步验证全部完成，但认证/支付/授权属 S 级，需第二人复核签字后才能改为 ✅。详见 `docs/acceptance-log.md`。
+
+| # | 问题 | 修复结果 |
+|---|------|----------|
+| 1 | JWT 密钥硬编码 | 密钥改由 `JWT_SECRET` 注入；prod fail-fast（≥32 字符、非占位值）；dev 未配置用进程内随机密钥 |
+| 2 | 客户端可自定订单金额 | `vip`/`monthly`/`asset:{id}`/`store:{id}` 一律服务端查价；仅按量计费采纳 `amount` 且限 1~10000 元 |
+| 3 | 生产环境 mock 支付可伪造到账 | mock 仅非 prod；prod 未配置渠道 503 不落单；`/api/pay/mock/:order_no/notify` 在 prod 404 |
+| 4 | 退款无权限校验 | 仅管理员可退款；退款同步 `LicenseRepo::revoke` 收回授权 |
+| 5 | 商店公开接口泄露资产包本体 | 列表/详情/收藏剥离 `pack_data`；未审核内容仅作者/管理员可见 |
+| 6 | 路径穿越 | 对象 key 拒绝 `..` 变体/盘符/UNC/NUL；上传文件名清洗 + 扩展名白名单 + 分用途体积上限 |
+| 7 | 默认管理员口令 | `ADMIN_PASSWORD` 无默认值，未配置不建管理员；prod 弱口令拒绝启动 |
+| 8 | AI 服务无鉴权 | 可选 `AI_INTERNAL_TOKEN`（常量时间比较）；compose 只 `expose` 不映射 8001；非 root 运行 |
+| 9 | AI 上传无大小限制 | 分块限流读取，超限 413 |
+| 10 | CORS 通配 | 服务端与 AI 服务均改白名单 |
+| 11 | 客户端硬编码体验账号口令 | 删除 `admin123`/`secret123` 内置凭据与「使用默认账号」按钮；13 个 locale 同步 |
+
+**证据**：`cargo check`/`clippy -D warnings` 零告警；`cargo test` 75 passed；`pytest tests` 38 passed；`npx tsc --noEmit` 0 错误；`npm test` 112 passed；安全实测 35/35、E2E 缺口 40/40、语音闭环 8/8。
+
 ### 需真实基础设施才能 100%（🟡→✅）
-1. **数据库**：启动 docker-compose 的 PG，`repo.rs` 自动切到真实落库
+1. **数据库**：启动 docker-compose 的 PG，`repo.rs` 自动切到真实落库（宠物云记忆的 PG 路径已实现但未做真库 round-trip）
 2. **缓存/队列/存储**：启动 Redis/NATS/MinIO
 3. **AI 模型**：配置 `AI_API_KEY`（推荐硅基流动，便宜）
 
-### 明确未完成（❌）
-- 真实支付渠道（微信/支付宝/Stripe 对接）
+### 明确未完成（❌ / 🟡）
+- 真实支付渠道对接（微信/支付宝/Stripe）—— 当前返回 `reason:"channel_not_implemented"`，状态诚实但功能未实现
+- 管理后台统计改读 repo（`admin.rs` 仍读 HashMap）
+- 多宠物成长数据硬编码，未与行为系统同步
 - 移动端 App / 实体硬件（仅规划）
 - Opentelemetry Collector 实际部署验证
+
+### 已知限制（不阻塞交付，已登记）
+- 限流 `get → +1 → set` 用 64 分片 Mutex 串行化，**单进程内准确**；多实例部署仍会互相覆盖（`Cache` trait 无原子自增接口）
+- 收藏关系仍存内存，重启丢失（商品查询已改 repo）
+- 登录失败限流 / 账户锁定、令牌刷新与撤销未纳入 2026-10 加固（第 12/15 条），留待后续迭代
+
+> 2026-10-27 已修复：PG 模式退款收回授权（新增 `LicenseRepo::revoke`）、客户端硬编码弱口令（删除 `admin123`/`secret123` 内置凭据与「使用默认账号」按钮，13 个 locale 同步）。详见验收记录。
 
 ---
 
 ## 六、结论
 
-**核心产品逻辑已真实完成并可运行**（宠物、行为、动作、音乐、商店、收费、AI 生成、测试、监控、一键启动、日志）。
-**生产级基础设施是"接入就绪 + 可切换"，但默认演示走内存/降级**，需启动配套服务才能真正生产化。
+**核心演示链路真实可运行且已加固**：注册 → Studio 生成 → 发布 → 审核 → 购买 → 下载 → 分成，E2E 21/21 通过；语音识别闭环 8/8；新增的 E2E 缺口覆盖 40/40（收藏/指标/支付诚实化/webhook 验签三态/身份授权订单）；宠物云记忆持久化 29/29。
+
+**质量门禁全部转绿**：
+- `cargo clippy --all-targets -- -D warnings` → 零 error 零 warning（修复前 9 errors，CI 必红）
+- `cargo test` → **43 passed**（修复前 8）
+- `npm test` → **112 passed / 7 文件**（修复前零测试）
+- `npm run test:i18n` → 13 语言 × 184 key 全一致
+- `tsc --noEmit` → 0 错误；`npm run build` → 成功
+- pytest → 31/31
+
+**v2.0 记录的 11 项缺陷已全部修复**（3 项 S 级安全 + 2 项阻断级 + 工程质量）：
+1. ~~webhook 验签形同虚设~~ → 真实 HMAC-SHA256 + 防重放
+2. ~~限流全站单桶~~ → 真实 IP 分桶 + 可信代理策略
+3. ~~云记忆零持久化~~ → `PetRepo` + PG/内存双实现
+4. ~~授权校验与下载结论相反~~ → 统一 repo
+5. ~~auth 反向条件致 PG 模式 404~~ → 已修正
+6. ~~Studio 面板必崩~~ → Hook 顺序已修
+7. ~~AI `/metrics` 422~~ → 已修，返回 200
+8. ~~收藏恒为空~~ → 改读 repo
+9. ~~`http_requests_total` 恒 0~~ → 中间件已接入
+10. ~~客户端零测试~~ → 112 用例
+11. ~~13 个 `settings.*` key 全缺~~ → 184 key 全一致
+
+**当前真实完成度约 85%**。剩余 15% 主要是：真实支付渠道对接、真实 PG/Redis/NATS 基础设施验证、管理后台统计改读 repo、多宠物成长数据打通、移动端/硬件。
+
+**交付判断**：**可作为演示版交付**；作为生产版交付前必须完成——真实支付渠道对接、硬编码弱口令整改、PG 真库验证、多实例限流方案。
 
 ---
 
-*本报告如实反映当前代码状态，随迭代更新。*
+*本报告如实反映当前代码状态，随迭代更新。v3.0 于 2026-10-19 修复后由 Lead 逐条复跑验证。*
