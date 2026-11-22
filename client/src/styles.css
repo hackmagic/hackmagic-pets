@@ -859,6 +859,55 @@ body {
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
+/*
+ * 交互气泡：用于需要用户决策的场合（AgentGate 的审批信号）。
+ *
+ * 与闲聊气泡的三点差异，每一点都是必要的：
+ *  1. pointer-events: auto —— 否则按钮点不到（闲聊气泡刻意设为 none，不挡操作）
+ *  2. white-space: normal —— 策略文案可能换行，nowrap 会溢出被裁掉
+ *  3. 不自动消失（由 JS 控制生命周期）—— 用户可能过一会儿才回来看
+ */
+.pet-bubble--interactive {
+  pointer-events: auto;
+  white-space: normal;
+  max-width: min(280px, 86vw);
+  line-height: 1.45;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.pet-bubble__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pet-bubble__btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pet-bubble__btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.pet-bubble__btn:focus-visible {
+  outline: 2px solid #ff6b9d;
+  outline-offset: 1px;
+}
+
 /* Store panel */
 .store-btn {
   background: linear-gradient(135deg, #60a5fa, #818cf8);

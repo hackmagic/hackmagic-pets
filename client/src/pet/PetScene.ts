@@ -13,6 +13,28 @@ import { PetDialogue, type DialogueTrigger } from "./PetDialogue";
 import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
 
+/** 气泡上的一个动作按钮 */
+export interface BubbleAction {
+  /** 按钮文案，由调用方提供，原样呈现 */
+  label: string;
+  /** 动作标识，点击后回传给 onBubbleAction */
+  actionId: string;
+}
+
+/**
+ * AgentGate `animation_hint` → 预设动作 id。
+ *
+ * 契约里只有 4 个合法值（idle_shift / stretch / alert / thinking）。
+ * 映射写死在这里而不是让上层传动作名，是为了让「新增 hint」成为一个
+ * 编译期能发现的改动点，而不是运行期静默失效。
+ */
+const HINT_TO_ACTION: Record<string, string> = {
+  idle_shift: "idle",
+  stretch: "jump",
+  alert: "alert",
+  thinking: "thinking",
+};
+
 /**
  * 3D 宠物场景：整合渲染、宠物行为、动作系统、输入、命令、音乐。
  * 作为客户端核心的编排中心。
@@ -39,6 +61,11 @@ export class PetScene {
   private rafId = 0;
   private clock = new THREE.Clock();
   private disposers: (() => void)[] = [];
+
+  /** 当前交互气泡（不自动消失，需显式 dismiss） */
+  private activeBubble: HTMLElement | null = null;
+  /** 气泡动作回调：用户点击按钮时把 actionId 交给上层 */
+  private onBubbleActionHandler: ((actionId: string) => void) | null = null;
 
   // 吐图标粒子
   private thrownIcons: THREE.Mesh[] = [];
@@ -361,14 +388,95 @@ export class PetScene {
     }
   }
 
-  /** 显示宠物气泡（主动关怀等文字） */
-  private showBubble(text: string): void {
+  /**
+   * 显示宠物气泡。
+   *
+   * 两种情况必须区分开，混在一起会出问题：
+   * - **瞬时气泡**（闲聊）：4 秒自动消失，`pointer-events: none`，不打扰操作。
+   * - **交互气泡**（带动作按钮）：必须一直显示到用户选择为止，且能点。
+   *   自动消失会导致「用户还没看到，审批就没了」，而审批是有时效要求的。
+   *
+   * @param text 气泡文案
+   * @param options.interactive 交互气泡（不自动消失、可点击）
+   * @param options.actions 动作按钮；点击时触发 onBubbleAction
+   * @param options.durationMs 瞬时气泡的停留时长，默认 4000
+   */
+  showBubble(
+    text: string,
+    options: {
+      interactive?: boolean;
+      actions?: BubbleAction[];
+      durationMs?: number;
+    } = {},
+  ): void {
     if (!this.mountEl) return;
+
+    // 同一时刻只保留一个交互气泡：审批信号可能连续到达，
+    // 叠两个气泡会让人不知道在回应哪一条，也点不中下面的按钮。
+    if (options.interactive) this.dismissBubble();
+
     const bubble = document.createElement("div");
-    bubble.className = "pet-bubble";
+    bubble.className = options.interactive ? "pet-bubble pet-bubble--interactive" : "pet-bubble";
     bubble.textContent = text;
+
+    if (options.actions && options.actions.length > 0) {
+      const row = document.createElement("div");
+      row.className = "pet-bubble__actions";
+      for (const action of options.actions) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pet-bubble__btn";
+        // 文案原样呈现：文案由策略提供，改动它等于篡改可审计事实
+        button.textContent = action.label;
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          this.dismissBubble();
+          this.onBubbleActionHandler?.(action.actionId);
+        });
+        row.appendChild(button);
+      }
+      bubble.appendChild(row);
+    }
+
     this.mountEl.appendChild(bubble);
-    setTimeout(() => bubble.remove(), 4000);
+
+    if (options.interactive) {
+      this.activeBubble = bubble;
+    } else {
+      const duration = options.durationMs ?? 4000;
+      setTimeout(() => bubble.remove(), duration);
+    }
+  }
+
+  /**
+   * 关闭当前交互气泡。
+   *
+   * 信号过期、用户已回应、或场景卸载时都要调用 —— 否则会留下一个
+   * 永远点不动的残影，用户会以为系统卡住了。
+   */
+  dismissBubble(): void {
+    this.activeBubble?.remove();
+    this.activeBubble = null;
+  }
+
+  /**
+   * 按 AgentGate 的 animation_hint 播放对应动作。
+   *
+   * 只接受契约里定义的 4 个值。未知值退化为待机而不是抛错 ——
+   * 引擎新增 hint 时，旧版宠物应该安静降级，而不是崩掉整个场景。
+   * @param hint 动画提示
+   */
+  playHint(hint: string): void {
+    const scriptId = HINT_TO_ACTION[hint] ?? "idle";
+    this.actions.playById(scriptId);
+  }
+
+  /**
+   * 注册气泡动作回调（供插件层回传 action_id）。
+   * @param handler 回调，参数为用户点击的动作 id
+   */
+  onBubbleAction(handler: (actionId: string) => void): void {
+    this.onBubbleActionHandler = handler;
   }
 
   /** 开启/关闭宠物语音朗读 */
@@ -438,6 +546,10 @@ export class PetScene {
   dispose(): void {
     cancelAnimationFrame(this.rafId);
     this.disposers.forEach((d) => d());
+    // 交互气泡是独立 DOM 节点，不随 renderer 一起回收，必须显式移除；
+    // 否则卸载后会在宿主页面留下一个孤儿气泡。
+    this.dismissBubble();
+    this.onBubbleActionHandler = null;
     this.actions.stop();
     this.music.dispose();
     this.pet.dispose();
