@@ -63,20 +63,20 @@
   - **server 持久化**：`server/src/repo.rs`（新增 `PetRepo` trait 4 方法 + `MemoryRepo`/`PgRepo` 双实现 + `MAX_PET_MEMORIES=200`）、`server/src/routes/pet_memory.rs`（7 个 handler 改走 repo，198→380 行）、`server/migrations/002_pet_memory.sql`（新增，未改 001）、`server/tests/pet_memory_persist_check.py`（新增 29 项实测）
   - **server 其余**：`server/src/routes/favorites.rs`（`my_favorites` 改 repo 优先）、`server/src/monitor.rs`（新增 `track_requests` 中间件）、`server/src/main.rs`（挂载中间件，保留 `into_make_service_with_connect_info`）、`server/src/payment.rs`（`PaymentResult.reason` + `REASON_CHANNEL_NOT_IMPLEMENTED`，删假 `pay_url`）、`server/src/routes/store.rs`（购买未支付分流 503/400）
   - **AI 服务**：`ai-service/app/routers/metrics.py`（去掉误声明为 query 参数的 `Request`，`GET /metrics` 由 422 → 200）
-  - **客户端**：`client/src/studio/StudioPanel.tsx`（Hook 顺序上移，修 #310 崩溃）、`client/src/pet/PetScene.ts`（手势名 `tap`/`doubleTap` 对齐 + 新增 `case "rotate"` 分支）、`client/src/input/*`、`client/src/locales/*/common.json`（13 语言各补 13 个 `settings.*`，162→184 key）、`client/src/ui/MusicFxPanel.tsx`（新增，接入 `setEffects`/`setPitch`/`setRate`）、`client/src/system/PetActionLog.ts`（实现 `persist()` 批量落盘）、`client/package.json`（新增 vitest + `test`/`test:i18n` 脚本）、`client/scripts/check-i18n.mjs`（新增）、7 个 `*.test.ts(x)`
+  - **客户端**：`client/src/studio/StudioPanel.tsx`（Hook 顺序上移，修 #310 崩溃）、`client/src/pet/PetScene.ts`（手势名 `tap`/`doubleTap` 对齐 + 新增 `case "rotate"` 分支）、`client/src/input/*`、`client/src/locales/*/common.json`（13 语言各补 13 个 `settings.*`，162→185 key）、`client/src/ui/MusicFxPanel.tsx`（新增，接入 `setEffects`/`setPitch`/`setRate`）、`client/src/system/PetActionLog.ts`（实现 `persist()` 批量落盘）、`client/package.json`（新增 vitest + `test`/`test:i18n` 脚本）、`client/scripts/check-i18n.mjs`（新增）、7 个 `*.test.ts(x)`
   - **文档**：`docs/api-reference.md`（webhook 验签语义，破坏性变更）、`docs/progress-report.md`（v2.0→v3.0）、`docs/gap-analysis.md`（v1.1→v1.3 重写）、`docs/implementation.md`、`docs/user-manual.md`、`docs/testing-guide.md`（新增第 6 节本地验证命令）、`README.md`、`docs/README.md`、`.gitignore`
 - 自查单结果：9/9 通过，0 项不适用
   - [x] 编译通过（`cargo clippy --all-targets -- -D warnings` 零 error 零 warning；`cargo build` 成功；`tsc --noEmit` 0 错误）
-  - [x] 相关测试全部通过且新功能有覆盖（`cargo test` **43 passed**；`npm test` **112 passed / 7 文件**；pytest **31 passed**；`npm run test:i18n` 13×184 全一致）
+  - [x] 相关测试全部通过且新功能有覆盖（`cargo test` **43 passed**；`npm test` **112 passed / 7 文件**；pytest **31 passed**；`npm run test:i18n` 13×185 全一致）
   - [x] 主流程手动实测通过（4 套 E2E 全部实跑，见下方证据）
   - [x] 异常输入不崩溃、有提示（webhook 未配置 503 / 错签名 403 / 缺 timestamp 400 / 过期 403；支付未实现渠道 503 + `reason`；语音空音频 400）
   - [x] 未引入新的安全风险（webhook 密钥只从环境变量读取；`verify_slice` 常量时间比较；XFF 仅对可信代理采信；新增代码无硬编码密钥）
   - [x] 接口变更已同步 `api-reference.md`（webhook 验签规则表 + 破坏性变更说明）
   - [x] 进度报告与实现记录已更新（`progress-report.md` v3.0、`gap-analysis.md` v1.3、`implementation.md` v1.1）
-  - [x] 客户端可见文案已过三语检查（13 语言 × 184 key，missing=0 extra=0）
+  - [x] 客户端可见文案已过三语检查（13 语言 × 185 key，missing=0 extra=0）
   - [x] 不产生新的未处理 TODO / 占位实现（原 webhook `TODO: 按渠道实现真实验签` 已消除；支付占位改为显式 `channel_not_implemented`；遗留项见「已知限制」）
 - 编译：✅ `cargo clippy --all-targets -- -D warnings` → `Finished dev profile`，零 error 零 warning；`cargo build` → 成功；`tsc --noEmit` → exit 0；`npm run build` → 成功（863.93 kB）
-- 测试：✅ `cargo test` → **43 passed; 0 failed**（基线 8 → 29 → 43）；`npm test` → **112 passed (7 files)**；pytest → **31 passed**；`npm run test:i18n` → 13 语言 × 184 key，missing=0 extra=0
+- 测试：✅ `cargo test` → **43 passed; 0 failed**（基线 8 → 29 → 43）；`npm test` → **112 passed (7 files)**；pytest → **31 passed**；`npm run test:i18n` → 13 语言 × 185 key，missing=0 extra=0
 - 实测证据（**全部由 Lead 在修复完成后亲自复跑**，非转述）：
   - **`tests/e2e/e2e_flow.py`** → `E2E 结果: 21 通过, 0 失败`（健康检查 / Studio 生成 / 质量校验 / 注册 / 发布 / 审核 / 购买 / 下载 / 403 / 分成 / 语音降级 / 401）
   - **`tests/e2e/e2e_gaps.py`**（新增，40 项断言）→ `E2E 缺口覆盖结果: 40 通过, 0 失败`：收藏非空/取消/未认证 401/幽灵 id 不污染；`/api/metrics` 与 `/metrics` 均 >0；支付 pending 非 paid、无假 pay_url、购买 503+reason、失败不误发授权；webhook 未配置 503+`webhook_secret_unconfigured`、错签名 403、缺 timestamp 400、过期 403、篡改 paid 403、正确签名（带 `sha256=` 前缀）200、mock 非 prod 免验签 200；`/api/users/me` 200+字段+401；`licenses/check` 与 `download` 结论一致（false/403 → true/200）；订单创建→列表→详情 paid；越权查他人订单被拒

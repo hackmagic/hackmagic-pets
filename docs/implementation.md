@@ -77,7 +77,7 @@
 | 宠物养成（喂食/抚摸/饱食度） | ✅ 已实现 | `client/src/pet/PetBehavior.ts` |
 | 语音识别闭环（本地 VAD + 服务端 ASR） | ✅ 已实现 | `client/src/voice/*`（VAD/采集/编排）+ `server/src/routes/ai.rs` + `ai-service /ai/parse/voice` |
 | 客户端单元测试（vitest） | ✅ 已建立（7 文件 / 112 用例全通过） | `client/src/**/*.test.ts(x)` |
-| 多语言一致性校验 | ✅ 已建立（13 语言 × 184 key，missing=0 extra=0） | `client/scripts/check-i18n.mjs` |
+| 多语言一致性校验 | ✅ 已建立（13 语言 × 185 key，missing=0 extra=0） | `client/scripts/check-i18n.mjs` |
 
 ---
 

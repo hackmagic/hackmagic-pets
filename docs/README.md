@@ -3,7 +3,7 @@
 本目录存放 hackmagic-pets 的全部设计文档与规格。
 
 > 🌐 English: 关键文档英文版见 [`docs/en/`](en/)（README / 用户手册）
-> 客户端界面支持 13 种语言切换（zh-CN/zh-TW/en-US/ja-JP/ko-KR/es-ES/fr-FR/de-DE/ru-RU/pt-BR/th-TH/id-ID/vi-VN，见 `client/src/locales/`；每语言 184 个 key，一致性由 `npm run test:i18n` 校验）
+> 客户端界面支持 13 种语言切换（zh-CN/zh-TW/en-US/ja-JP/ko-KR/es-ES/fr-FR/de-DE/ru-RU/pt-BR/th-TH/id-ID/vi-VN，见 `client/src/locales/`；每语言 185 个 key，一致性由 `npm run test:i18n` 校验）
 
 ## 概念与设计
 | 文档 | 内容 |

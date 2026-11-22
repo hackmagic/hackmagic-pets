@@ -68,7 +68,7 @@
 | 宠物动作日志 | 🟡 半成品 | 记录/查询/TXT+JSON 导出真实；`persist()` 已实现（批量 20 条 / 1 分钟落盘，localStorage 兜底），`onSetLogDir` 已接线；**Tauri 文件系统落盘未接入** |
 | 商店收藏 / 评论列表 | ✅ 完成 | `StorePanel.tsx:75-112` + 服务端 reviews/favorites 已挂；收藏列表已修 |
 | 管理后台面板 | 🟡 半成品 | 四 tab 端到端可用、权限守卫生效；但 `adminPanelStore.ts:14` isAdmin 仅模块加载时求值一次 |
-| 多语言 | ✅ 完成 | 已修：13 种语言 × **184 key**，`settings.*` 13 个 key 已全部补齐；`npm run test:i18n` 校验 missing=0 extra=0；42 个单测 |
+| 多语言 | ✅ 完成 | 已修：13 种语言 × **185 key**，`settings.*` 13 个 key 已全部补齐；`npm run test:i18n` 校验 missing=0 extra=0；42 个单测 |
 | 客户端自动化测试 | ✅ 完成 | **已建立**：vitest + @testing-library，7 个测试文件 / **112 用例全通过** |
 
 ### AI 服务（Python）
@@ -186,7 +186,7 @@ python tests/e2e/e2e_flow.py                                     # 21/21
 - `cargo clippy --all-targets -- -D warnings` → 零 error 零 warning（修复前 9 errors，CI 必红）
 - `cargo test` → **43 passed**（修复前 8）
 - `npm test` → **112 passed / 7 文件**（修复前零测试）
-- `npm run test:i18n` → 13 语言 × 184 key 全一致
+- `npm run test:i18n` → 13 语言 × 185 key 全一致
 - `tsc --noEmit` → 0 错误；`npm run build` → 成功
 - pytest → 31/31
 
@@ -201,7 +201,7 @@ python tests/e2e/e2e_flow.py                                     # 21/21
 8. ~~收藏恒为空~~ → 改读 repo
 9. ~~`http_requests_total` 恒 0~~ → 中间件已接入
 10. ~~客户端零测试~~ → 112 用例
-11. ~~13 个 `settings.*` key 全缺~~ → 184 key 全一致
+11. ~~13 个 `settings.*` key 全缺~~ → 185 key 全一致
 
 **当前真实完成度约 85%**。剩余 15% 主要是：真实支付渠道对接、真实 PG/Redis/NATS 基础设施验证、管理后台统计改读 repo、多宠物成长数据打通、移动端/硬件。
 

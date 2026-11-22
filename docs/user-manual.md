@@ -141,7 +141,7 @@
 底部语言下拉可切换 **13 种语言**：简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Français / Deutsch / Русский / Português / ไทย / Bahasa Indonesia / Tiếng Việt
 宠物对话会自动匹配你的输入语言。
 
-> 每个语言包当前均为 **184 个文案 key**，相对简体中文缺失 0、多余 0（可用 `npm run test:i18n` 校验）。
+> 每个语言包当前均为 **185 个文案 key**，相对简体中文缺失 0、多余 0（可用 `npm run test:i18n` 校验）。
 
 ---
 
