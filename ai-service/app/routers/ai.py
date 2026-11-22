@@ -349,4 +349,26 @@ async def parse_video(video: UploadFile = File(...)):
 
 @router.get("/health")
 async def health() -> dict[str, Any]:
-    return {"service": "hackmagic-pets-ai-service", "status": "ok"}
+    """健康与就绪上报。
+
+    分两层语义：
+    - `status`: `ok` 表示线上模型已配置；`degraded` 表示进程活着但会走降级路径。
+    - 明细字段供运维判断「服务起来了」与「能力就绪」是两件事。
+
+    刻意始终返回 200：进程健康即 200，能力降级通过 body 表达。
+    用 5xx 表达降级会让负载均衡摘除实例，反而放大故障。
+    """
+    from ..providers.config import get_models
+
+    models = get_models()
+    configured = models.configured
+    return {
+        "service": "hackmagic-pets-ai-service",
+        "status": "ok" if configured else "degraded",
+        "provider": models.provider,
+        "configured": configured,
+        "base_url": models.base_url,
+        "llm_model": models.llm_model,
+        "vision_model": models.vision_model,
+        "fallback_mode": not configured,
+    }

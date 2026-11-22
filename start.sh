@@ -69,6 +69,26 @@ command -v node >/dev/null 2>&1 && ok "Node $(node --version 2>/dev/null)" || { 
 command -v python3 >/dev/null 2>&1 && ok "Python $(python3 --version 2>/dev/null)" || { err "Python 未安装"; ENV_OK=false; }
 [ "$ENV_OK" = false ] && { err "请先安装依赖"; exit 1; }
 
+# 1.1 生产凭据就绪检查（只警告，不阻塞开发）
+#
+# 服务端已不再提供默认管理员口令：未显式配置 ADMIN_PASSWORD 时不会创建管理员账号，
+# 客户端的管理后台将无法登录。这不是故障，但必须让使用者知道。
+if [ -z "${ADMIN_PASSWORD:-}" ]; then
+  warn "ADMIN_PASSWORD 未配置：不会创建管理员账号，管理后台将无法登录"
+fi
+if [ -z "${JWT_SECRET:-}" ]; then
+  warn "JWT_SECRET 未配置：使用开发默认值，生产环境必须替换"
+fi
+if [ -z "${PAYMENT_WEBHOOK_SECRET:-}" ]; then
+  warn "PAYMENT_WEBHOOK_SECRET 未配置：支付回调将被拒绝（503），这是预期的安全默认"
+fi
+if [ -z "${AI_API_KEY:-}" ]; then
+  warn "AI_API_KEY 未配置：线上 AI 能力将回退到本地/模拟生成（/ai/health 会报 degraded）"
+fi
+if [ -z "${STRIPE_SECRET_KEY:-}" ] && [ -z "${ALIPAY_APP_ID:-}" ] && [ -z "${WECHAT_MCH_ID:-}" ]; then
+  warn "未检测到真实支付渠道：支付走 mock，仅适合本地演示"
+fi
+
 # 2. 端口检测
 step "端口冲突检测（自动更换）"
 PORT_BACKEND=$(get_free_port $PORT_BACKEND "后端")

@@ -78,6 +78,25 @@ if (-not $envOK) {
     exit 1
 }
 
+# 1.1 Production credential readiness (warn only, never blocks local dev).
+# The server no longer ships a default admin password: without ADMIN_PASSWORD
+# no admin account is created and the admin panel cannot be used.
+if (-not $env:ADMIN_PASSWORD) {
+    Write-Warn "ADMIN_PASSWORD not set: no admin account will be created (admin panel unavailable)."
+}
+if (-not $env:JWT_SECRET) {
+    Write-Warn "JWT_SECRET not set: using the development default, replace it in production."
+}
+if (-not $env:PAYMENT_WEBHOOK_SECRET) {
+    Write-Warn "PAYMENT_WEBHOOK_SECRET not set: payment callbacks will be rejected with 503 (intended safe default)."
+}
+if (-not $env:AI_API_KEY) {
+    Write-Warn "AI_API_KEY not set: online AI falls back to local/simulated generation (/ai/health reports degraded)."
+}
+if (-not $env:STRIPE_SECRET_KEY -and -not $env:ALIPAY_APP_ID -and -not $env:WECHAT_MCH_ID) {
+    Write-Warn "No real payment channel configured: payments use mock, local demo only."
+}
+
 # 2. Port detect
 Write-Step "Port conflict detection (auto-switch)"
 $PortBackend = Get-FreePort $PortBackend "backend"
