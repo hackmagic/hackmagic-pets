@@ -324,6 +324,74 @@ signature = hex(HMAC-SHA256(PAYMENT_WEBHOOK_SECRET, payload))
 **分成结算**
 `GET /api/admin/settlements` 🔒🔑
 
+### 1.13 DSH 插件接口（插件宿主侧，非 `/api`）
+
+这些路由由 **`plugin/host/index.js`（dsh-hackmagic-pets 插件）** 提供，不是 Rust 服务端。
+全部**仅回环可访问**：`Host` 头不是 `127.0.0.1` / `localhost` / `::1` 时返回 `403`。
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| `GET` | `/dsh-pets/meta.json` | 插件名、版本、配置文件路径 |
+| `GET` | `/dsh-pets/config.json` | 当前配置（不含令牌明文，只回 `backendTokenConfigured`） |
+| `PUT` | `/dsh-pets/config.json` | 合并局部配置；宿主逐字段净化 |
+| `GET` | `/dsh-pets/health.json` | 插件状态 + 后端连通性探测 |
+| `ANY` | `/dsh-pets/api/*` | 反代到配置的 hackmagic-pets 后端；未配置返回 `503 backend_not_configured` |
+| `GET` | `/dsh-pets/gate/signals.json` | 反代 AgentGate bridge 的 `/v1/signals/pending` |
+| `POST` | `/dsh-pets/gate/respond.json` | `{signal_id, action_id}` → 反代到 bridge |
+
+#### AgentGate 接入（AI 引导）
+
+宠物可以作为 **AgentGate 策略引擎的具身呈现层**：策略下发 `GateSignal`，宠物用 3D 动作
+和气泡把它呈现出来，用户点击后只回传 `action_id`，**不执行任何动作**。
+
+配置（写入 `$DSH_HOME/.dsh-hackmagic-pets.json`，或在插件设置卡片里填）：
+
+```json
+{ "gateBridgeBase": "http://127.0.0.1:3778", "gatePollIntervalMs": 1000 }
+```
+
+`gateBridgeBase` **默认为空**是有意的：bridge 会下发审批请求，一个猜端口的适配器
+会和碰巧监听在那儿的其它进程对话。
+
+信号形状（上游契约，`bubble_text` 与 `actions` 原样呈现，宿主与客户端都不改写）：
+
+```json
+{
+  "id": "uuid",
+  "policy_id": "morning-focus-protection",
+  "decision": "require_approval",
+  "presentation": {
+    "animation_hint": "alert",
+    "bubble_text": "进入 50 分钟专注？",
+    "actions": [
+      { "label": "批准", "action_id": "approve" },
+      { "label": "忽略", "action_id": "dismiss" },
+      { "label": "静音 1 小时", "action_id": "mute_1h" }
+    ]
+  }
+}
+```
+
+| 字段 | 约束 |
+|------|------|
+| `presentation.bubble_text` | ≤30 码点，**必须原样呈现**（可审计性依赖此点） |
+| `presentation.animation_hint` | 只接受 `idle_shift` / `stretch` / `alert` / `thinking`；未知值降级为待机 |
+| `presentation.actions[].action_id` | 只接受 `approve` / `dismiss` / `mute_1h`，其余在宿主层被拒（400） |
+| `decision: require_approval` | 必须至少有一个非 `approve` 动作（必须能拒绝） |
+
+错误码：
+
+| 状态 | 场景 |
+|------|------|
+| `403` | 非回环 Host（fail-closed） |
+| `400` | `missing_signal_id` / `invalid_action_id` |
+| `405` | `respond.json` 非 POST |
+| `409` | 插件总开关 `enabled: false` |
+| `503` | `bridge_not_configured`（未填 `gateBridgeBase`） |
+
+> **关闭插件即拔掉审批面**：`enabled: false` 时 `gate/signals.json` 返回空数组，
+> 任何页面都无法回答审批请求。
+
 ### 1.13 监控
 `GET /metrics`（Prometheus 格式）
 `GET /api/metrics`（JSON 格式）
