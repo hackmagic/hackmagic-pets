@@ -231,6 +231,26 @@ export class PetBehavior {
 
     // 待机/主动
     const active = mode === "active";
+
+    if (mode === "idle") {
+      // 待机是宠物停留最久的状态，单频正弦会显得机械。
+      // 这里用三个不同周期的分量叠加：慢速整体起伏 + 头部微倾 + 耳尾缓动，
+      // 周期互质（0.3 / 0.6 / 1.1 / 1.2 / 1.7 / 2.5），肉眼几乎看不到循环点。
+      const bob = Math.sin(t * 1.1) * 0.06 + Math.sin(t * 0.3) * 0.02;
+      const headTilt = Math.sin(t * 0.6) * 0.08;
+      const headNod = Math.sin(t * 1.2) * 0.12;
+      this.pet.setJointRotation(JointId.Head, headTilt, headNod, 0);
+
+      this.pet.setJointRotation(JointId.Tail, 0, Math.sin(t * 2.5) * 0.25, 0);
+      this.pet.setJointRotation(JointId.EarL, 0, 0, Math.sin(t * 2.5) * 0.08);
+      this.pet.setJointRotation(JointId.EarR, 0, 0, Math.sin(t * 2.5 + 1) * 0.08);
+
+      // 呼吸幅度叠加 bob，让胸腔起伏与整体位移耦合，而不是各动各的
+      const breathe = 1 + Math.sin(t * 1.7) * 0.01 + bob * 0.02;
+      this.pet.group.scale.set(breathe, 1 / Math.sqrt(breathe), breathe);
+      return;
+    }
+
     const headSpeed = active ? 4 : excited ? 6 : 1.2;
     const headAmpl = active ? 0.4 : excited ? 0.5 : 0.15;
     this.pet.setJointRotation(JointId.Head, 0, Math.sin(t * headSpeed) * headAmpl, 0);

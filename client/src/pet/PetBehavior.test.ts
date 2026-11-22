@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PetBehavior } from "./PetBehavior";
+import { JointId } from "./PetModel";
 import { PetModel } from "./PetModel";
 
 /** 构造被测行为机（PetModel 仅用 THREE 几何体，jsdom 下无需 WebGL） */
@@ -108,5 +109,23 @@ describe("PetBehavior 状态机", () => {
     behavior.update(1);
     // animate() 每帧按 sin(t*2) 写入呼吸缩放，未执行时应保持 1
     expect(pet.group.scale.x).not.toBe(1);
+  });
+
+  it("待机动画是叠层摆动，不是单频正弦", () => {
+    const { pet, behavior } = makeBehavior();
+    behavior.state.behavior = "idle";
+
+    // 待机分支会写入头部 x 轴倾角；原实现只写 y 轴，x 恒为 0。
+    // 采样多个相位，确认倾角出现过非零值，且幅度足够克制。
+    const tiltSamples: number[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      behavior.update(0.25 * i);
+      tiltSamples.push(pet.getJoint(JointId.Head)?.rotation.x ?? 0);
+    }
+
+    const nonZero = tiltSamples.filter((v) => Math.abs(v) > 1e-6);
+    expect(nonZero.length).toBeGreaterThan(0);
+    // 待机应比其他状态更安静
+    expect(Math.max(...tiltSamples.map(Math.abs))).toBeLessThan(0.2);
   });
 });
