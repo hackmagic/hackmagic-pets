@@ -1,0 +1,7 @@
+# dsh-hackmagic-pets bundle 层：插入宠物插件行。
+# 宿主半边（host/index.js）挂 webServer 路由 + 配置持久化；
+# 浏览器半边（lib/client.js）由 package.json 的 dsh.client 声明后由 DSH 加载。
+- insert:
+    - id: dsh-hackmagic-pets
+      name: 'dsh-hackmagic-pets'
+      config: {}
