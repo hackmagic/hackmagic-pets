@@ -34,3 +34,13 @@ logs/
 
 # OS
 Thumbs.db
+
+# 运行时/测试产物（不纳入版本控制）
+# 注：以下目录内已有少量历史基线文件被 git 跟踪（ai-service/bundles 46 个、
+# server/data 5 个），这些规则不会移除它们，只阻止新生成的产物污染 git status。
+ai-service/bundles/
+bundles/
+server/data/
+*.pid
+.audit-venv/
+tmp_*.py

@@ -101,6 +101,11 @@ jobs:
         env:
           DATABASE_URL: postgres://pets:pets@localhost:5432/hackmagic_pets
           APP_ENV: ci
+          # 服务端已无默认口令：管理员账号必须显式提供口令才会创建
+          JWT_SECRET: ci-e2e-jwt-secret-not-for-production
+          ADMIN_EMAIL: admin@hackmagic.com
+          ADMIN_PASSWORD: e2e-admin-pass
+          AI_SERVICE_URL: http://127.0.0.1:8001
         run: |
           ./target/debug/hackmagic-pets-server &
           sleep 5
@@ -113,4 +118,8 @@ jobs:
           uvicorn app.main:app --port 8001 &
           sleep 5
       - name: Run E2E
+        env:
+          ADMIN_EMAIL: admin@hackmagic.com
+          ADMIN_PASSWORD: e2e-admin-pass
+          E2E_USER_PASSWORD: e2e-user-pass
         run: python tests/e2e/e2e_flow.py
