@@ -19,6 +19,7 @@ import { usePetStore } from "../store/petStore";
 import { VoicePipeline, type VoiceStatus } from "../voice/VoicePipeline";
 
 import { update, useConfigStore } from "./configStore";
+import { pollSignals, respondSignal, type GateSignal } from "./gateBridge";
 import { useText } from "./i18n";
 
 /** 缩放 1.0 时的窗口像素尺寸。 */
@@ -172,6 +173,61 @@ export function PetWindow() {
       setVoiceStatus("idle");
     };
   }, [config.voice, config.quiet, config.backendBase, config.lang, mounted]);
+
+  // ---- AgentGate 信号 ---------------------------------------------------
+  //
+  // 只有配了 bridge 才轮询：没配就完全不动，避免每秒打一次必然 503 的请求。
+  // 依赖里带 gateBridgeBase，改配置后轮询器会重建（新基址立即生效）。
+  useEffect(() => {
+    if (!mounted || !config.enabled) return;
+    if (!config.gateBridgeBase) return;
+
+    let pending: GateSignal | null = null;
+
+    const poller = pollSignals(
+      {
+        onSignal: (signal) => {
+          const scene = sceneRef.current;
+          if (!scene) return;
+          pending = signal;
+          // 动画提示原样交给场景，由它决定降级
+          scene.playHint(signal.presentation.animation_hint);
+          // 文案与按钮原样呈现：这是策略事实，不做改写
+          scene.showBubble(signal.presentation.bubble_text, {
+            interactive: true,
+            actions: signal.presentation.actions,
+          });
+        },
+        onClear: () => {
+          pending = null;
+          sceneRef.current?.dismissBubble();
+        },
+        onError: () => {
+          // bridge 不可达不是致命错误：轮询会继续重试。
+          // 这里刻意不清空气泡 —— 用户可能正在看，闪一下反而更乱。
+        },
+      },
+      config.gatePollIntervalMs,
+    );
+
+    // 用户点击气泡按钮 → 回传 action_id
+    sceneRef.current?.onBubbleAction((actionId) => {
+      const target = pending;
+      pending = null;
+      if (!target) return;
+      void respondSignal(target.id, actionId);
+    });
+
+    return () => {
+      poller.stop();
+      sceneRef.current?.onBubbleAction(() => {});
+    };
+  }, [
+    mounted,
+    config.enabled,
+    config.gateBridgeBase,
+    config.gatePollIntervalMs,
+  ]);
 
   // ---- 拖动 -------------------------------------------------------------
   const handleDragStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {

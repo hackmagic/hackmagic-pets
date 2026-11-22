@@ -291,6 +291,10 @@
   font-size: 12px;
 }
 
+.hmp-input--narrow {
+  width: 100px;
+}
+
 .hmp-input:focus {
   border-color: #ff6b9d;
   outline: none;

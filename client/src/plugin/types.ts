@@ -31,6 +31,15 @@ export interface PetPluginConfig {
   musicEnabled: boolean;
   /** 可选后端基址，空串 = 纯本地模式 */
   backendBase: string;
+  /**
+   * 可选：AgentGate bridge 基址，空串 = 未接入。
+   *
+   * 默认为空是刻意的：bridge 会下发审批请求，猜端口等于和碰巧监听
+   * 在那儿的其它进程对话。必须由用户显式填写。
+   */
+  gateBridgeBase: string;
+  /** AgentGate 信号轮询间隔（毫秒） */
+  gatePollIntervalMs: number;
   /** 宿主是否已配置后端令牌（只读，令牌本身不下发） */
   backendTokenConfigured?: boolean;
 }
@@ -50,6 +59,8 @@ export const DEFAULT_CONFIG: PetPluginConfig = {
   logEnabled: true,
   musicEnabled: true,
   backendBase: "",
+  gateBridgeBase: "",
+  gatePollIntervalMs: 1000,
   backendTokenConfigured: false,
 };
 

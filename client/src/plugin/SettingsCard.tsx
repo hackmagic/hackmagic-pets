@@ -44,6 +44,7 @@ export function PetSettingsCard(props: SettingsCardProps) {
   const { config, saving, error, backend } = useConfigStore();
   const t = useText();
   const [draftBackend, setDraftBackend] = useState(config.backendBase);
+  const [draftGate, setDraftGate] = useState(config.gateBridgeBase);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,6 +54,10 @@ export function PetSettingsCard(props: SettingsCardProps) {
   useEffect(() => {
     setDraftBackend(config.backendBase);
   }, [config.backendBase]);
+
+  useEffect(() => {
+    setDraftGate(config.gateBridgeBase);
+  }, [config.gateBridgeBase]);
 
   const backendLabel = useMemo(() => {
     if (!config.backendBase) return t("backendLocal");
@@ -183,6 +188,46 @@ export function PetSettingsCard(props: SettingsCardProps) {
             ))}
           </select>
           <span className="hmp-value">{i18n.language}</span>
+        </Row>
+      </div>
+
+      <div className="hmp-group">
+        <div className="hmp-group__title">{t("sectionGate")}</div>
+        <Row label={t("gateBridgeBase")} hint={t("gateBridgeBaseHint")}>
+          <input
+            type="url"
+            className="hmp-input"
+            placeholder="http://127.0.0.1:3778"
+            value={draftGate}
+            onChange={(event) => setDraftGate(event.target.value)}
+          />
+          <button
+            type="button"
+            className="hmp-btn-text"
+            disabled={saving || draftGate === config.gateBridgeBase}
+            onClick={() => void commit({ gateBridgeBase: draftGate.trim() }, t("saved"))}
+          >
+            {saving ? t("saving") : t("save")}
+          </button>
+        </Row>
+        <Row label={t("gatePollIntervalMs")}>
+          <input
+            type="number"
+            className="hmp-input hmp-input--narrow"
+            min={500}
+            max={30000}
+            step={100}
+            value={config.gatePollIntervalMs}
+            onChange={(event) =>
+              void commit({ gatePollIntervalMs: Number(event.target.value) })
+            }
+          />
+          <span className="hmp-value">ms</span>
+        </Row>
+        <Row label={t("gateStatus")}>
+          <span className={`hmp-pill${config.gateBridgeBase ? " is-on" : ""}`}>
+            {config.gateBridgeBase ? t("gateConnectedHint") : t("gateNotConfigured")}
+          </span>
         </Row>
       </div>
 

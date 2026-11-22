@@ -26,15 +26,17 @@ window.__ModuleLoader__.load({
       logEnabled: true,
       musicEnabled: true,
       backendBase: "",
+      gateBridgeBase: "",
+      gatePollIntervalMs: 1e3,
       backendTokenConfigured: false
     };
-    const BASE$1 = "/dsh-pets";
+    const BASE$2 = "/dsh-pets";
     const TIMEOUT_MS = 4e3;
-    async function request(path, init) {
+    async function request$1(path, init) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
       try {
-        return await fetch(`${BASE$1}${path}`, {
+        return await fetch(`${BASE$2}${path}`, {
           ...init,
           signal: controller.signal,
           credentials: "same-origin",
@@ -50,7 +52,7 @@ window.__ModuleLoader__.load({
     }
     async function loadConfig() {
       try {
-        const response = await request("/config.json");
+        const response = await request$1("/config.json");
         if (!response.ok) return { ...DEFAULT_CONFIG };
         const body = await response.json();
         return { ...DEFAULT_CONFIG, ...body };
@@ -59,7 +61,7 @@ window.__ModuleLoader__.load({
       }
     }
     async function saveConfig(patch) {
-      const response = await request("/config.json", {
+      const response = await request$1("/config.json", {
         method: "PUT",
         body: JSON.stringify(patch)
       });
@@ -73,8 +75,8 @@ window.__ModuleLoader__.load({
       const fallback = { configured: false, reachable: false, base: "" };
       try {
         const [health, meta] = await Promise.all([
-          request("/health.json").then((r) => r.ok ? r.json() : null),
-          request("/meta.json").then((r) => r.ok ? r.json() : null)
+          request$1("/health.json").then((r) => r.ok ? r.json() : null),
+          request$1("/meta.json").then((r) => r.ok ? r.json() : null)
         ]);
         const backend = health?.backend ?? fallback;
         return { backend, meta: meta ?? null };
@@ -150,6 +152,13 @@ window.__ModuleLoader__.load({
         sectionWindow: "窗口",
         sectionInteraction: "交互",
         sectionBackend: "后端（可选）",
+        sectionGate: "AI 引导（AgentGate）",
+        gateBridgeBase: "Bridge 地址",
+        gateBridgeBaseHint: "留空则不接入；填写后由宠物呈现审批引导，所有请求经宿主代理",
+        gatePollIntervalMs: "轮询间隔",
+        gateStatus: "接入状态",
+        gateConnectedHint: "已配置",
+        gateNotConfigured: "未接入",
         enabled: "启用宠物",
         enabledHint: "关闭后不渲染任何宠物界面，立即生效",
         scale: "缩放",
@@ -200,6 +209,13 @@ window.__ModuleLoader__.load({
         sectionWindow: "Window",
         sectionInteraction: "Interaction",
         sectionBackend: "Backend (optional)",
+        sectionGate: "AI guidance (AgentGate)",
+        gateBridgeBase: "Bridge URL",
+        gateBridgeBaseHint: "Empty disables it; when set, the pet surfaces approval prompts through the host proxy",
+        gatePollIntervalMs: "Poll interval",
+        gateStatus: "Bridge",
+        gateConnectedHint: "Configured",
+        gateNotConfigured: "Not connected",
         enabled: "Enable pet",
         enabledHint: "Off renders nothing and takes effect immediately",
         scale: "Scale",
@@ -5108,6 +5124,7 @@ window.__ModuleLoader__.load({
       const { config, saving, error, backend } = useConfigStore();
       const t2 = useText();
       const [draftBackend, setDraftBackend] = React.useState(config.backendBase);
+      const [draftGate, setDraftGate] = React.useState(config.gateBridgeBase);
       const [notice, setNotice] = React.useState(null);
       React.useEffect(() => {
         void hydrate();
@@ -5115,6 +5132,9 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         setDraftBackend(config.backendBase);
       }, [config.backendBase]);
+      React.useEffect(() => {
+        setDraftGate(config.gateBridgeBase);
+      }, [config.gateBridgeBase]);
       const backendLabel = React.useMemo(() => {
         if (!config.backendBase) return t2("backendLocal");
         return backend.reachable ? t2("backendOnline") : t2("backendOffline");
@@ -5240,6 +5260,47 @@ window.__ModuleLoader__.load({
             ),
             /* @__PURE__ */ jsxRuntime.jsx("span", { className: "hmp-value", children: instance.language })
           ] })
+        ] }),
+        /* @__PURE__ */ jsxRuntime.jsxs("div", { className: "hmp-group", children: [
+          /* @__PURE__ */ jsxRuntime.jsx("div", { className: "hmp-group__title", children: t2("sectionGate") }),
+          /* @__PURE__ */ jsxRuntime.jsxs(Row, { label: t2("gateBridgeBase"), hint: t2("gateBridgeBaseHint"), children: [
+            /* @__PURE__ */ jsxRuntime.jsx(
+              "input",
+              {
+                type: "url",
+                className: "hmp-input",
+                placeholder: "http://127.0.0.1:3778",
+                value: draftGate,
+                onChange: (event) => setDraftGate(event.target.value)
+              }
+            ),
+            /* @__PURE__ */ jsxRuntime.jsx(
+              "button",
+              {
+                type: "button",
+                className: "hmp-btn-text",
+                disabled: saving || draftGate === config.gateBridgeBase,
+                onClick: () => void commit({ gateBridgeBase: draftGate.trim() }, t2("saved")),
+                children: saving ? t2("saving") : t2("save")
+              }
+            )
+          ] }),
+          /* @__PURE__ */ jsxRuntime.jsxs(Row, { label: t2("gatePollIntervalMs"), children: [
+            /* @__PURE__ */ jsxRuntime.jsx(
+              "input",
+              {
+                type: "number",
+                className: "hmp-input hmp-input--narrow",
+                min: 500,
+                max: 3e4,
+                step: 100,
+                value: config.gatePollIntervalMs,
+                onChange: (event) => void commit({ gatePollIntervalMs: Number(event.target.value) })
+              }
+            ),
+            /* @__PURE__ */ jsxRuntime.jsx("span", { className: "hmp-value", children: "ms" })
+          ] }),
+          /* @__PURE__ */ jsxRuntime.jsx(Row, { label: t2("gateStatus"), children: /* @__PURE__ */ jsxRuntime.jsx("span", { className: `hmp-pill${config.gateBridgeBase ? " is-on" : ""}`, children: config.gateBridgeBase ? t2("gateConnectedHint") : t2("gateNotConfigured") }) })
         ] }),
         /* @__PURE__ */ jsxRuntime.jsxs("div", { className: "hmp-group", children: [
           /* @__PURE__ */ jsxRuntime.jsx("div", { className: "hmp-group__title", children: t2("sectionBackend") }),
@@ -24516,6 +24577,18 @@ void main() {
           return;
         }
         const active = mode === "active";
+        if (mode === "idle") {
+          const bob = Math.sin(t2 * 1.1) * 0.06 + Math.sin(t2 * 0.3) * 0.02;
+          const headTilt = Math.sin(t2 * 0.6) * 0.08;
+          const headNod = Math.sin(t2 * 1.2) * 0.12;
+          this.pet.setJointRotation(JointId.Head, headTilt, headNod, 0);
+          this.pet.setJointRotation(JointId.Tail, 0, Math.sin(t2 * 2.5) * 0.25, 0);
+          this.pet.setJointRotation(JointId.EarL, 0, 0, Math.sin(t2 * 2.5) * 0.08);
+          this.pet.setJointRotation(JointId.EarR, 0, 0, Math.sin(t2 * 2.5 + 1) * 0.08);
+          const breathe2 = 1 + Math.sin(t2 * 1.7) * 0.01 + bob * 0.02;
+          this.pet.group.scale.set(breathe2, 1 / Math.sqrt(breathe2), breathe2);
+          return;
+        }
         const headSpeed = active ? 4 : excited ? 6 : 1.2;
         const headAmpl = active ? 0.4 : excited ? 0.5 : 0.15;
         this.pet.setJointRotation(JointId.Head, 0, Math.sin(t2 * headSpeed) * headAmpl, 0);
@@ -24653,6 +24726,68 @@ void main() {
           { poses: [{ joint: JointId.Body, rotation: [0, 0, 0], position: [0, 0.5, 0] }] },
           { poses: [{ joint: JointId.Body, rotation: [0, 0, 0], position: [0, 0.1, 0] }] },
           { poses: [{ joint: JointId.Body, rotation: [0, 0, 0], position: [0, 0, 0] }] }
+        ]
+      },
+      {
+        // thinking：歪头、耳朵下垂，模拟「在想事情」。
+        // 对应 AgentGate 的 animation_hint = "thinking"。
+        // loops: -1 让姿态保持住 —— 审批等待期间用户可能过很久才看，
+        // 单次播放会很快回到待机，看起来像没收到信号。
+        id: "thinking",
+        name: "思考",
+        trigger: "custom",
+        duration: 2e3,
+        loops: -1,
+        speed: 1,
+        frames: [
+          {
+            poses: [
+              { joint: JointId.Head, rotation: [0.15, 0.2, 0.25] },
+              { joint: JointId.EarL, rotation: [0, 0, -0.3] },
+              { joint: JointId.EarR, rotation: [0, 0, -0.3] }
+            ]
+          },
+          {
+            poses: [
+              { joint: JointId.Head, rotation: [0.18, -0.1, 0.3] },
+              { joint: JointId.EarL, rotation: [0, 0, -0.35] },
+              { joint: JointId.EarR, rotation: [0, 0, -0.25] }
+            ]
+          }
+        ]
+      },
+      {
+        // alert：耳朵竖起、身体前倾、快速左右张望。
+        // 对应 animation_hint = "alert"，用于 require_approval 这类需要立刻注意的信号。
+        id: "alert",
+        name: "警觉",
+        trigger: "custom",
+        duration: 1200,
+        loops: 2,
+        speed: 1.4,
+        frames: [
+          {
+            poses: [
+              { joint: JointId.Head, rotation: [-0.1, 0, 0] },
+              { joint: JointId.EarL, rotation: [0, 0, 0.45] },
+              { joint: JointId.EarR, rotation: [0, 0, 0.45] },
+              { joint: JointId.Body, rotation: [0, 0, 0], position: [0, 0.06, 0] }
+            ]
+          },
+          {
+            poses: [
+              { joint: JointId.Head, rotation: [-0.05, 0.35, 0] },
+              { joint: JointId.EarL, rotation: [0, 0, 0.5] },
+              { joint: JointId.EarR, rotation: [0, 0, 0.4] }
+            ]
+          },
+          {
+            poses: [
+              { joint: JointId.Head, rotation: [-0.05, -0.35, 0] },
+              { joint: JointId.EarL, rotation: [0, 0, 0.4] },
+              { joint: JointId.EarR, rotation: [0, 0, 0.5] }
+            ]
+          }
         ]
       }
     ];
@@ -25824,6 +25959,12 @@ void main() {
       setMenuOpen: (o) => set({ menuOpen: o }),
       setTweaks: (t2) => set((st) => ({ tweaks: { ...st.tweaks, ...t2 } }))
     }));
+    const HINT_TO_ACTION = {
+      idle_shift: "idle",
+      stretch: "jump",
+      alert: "alert",
+      thinking: "thinking"
+    };
     class PetScene {
       constructor() {
         __publicField(this, "pet");
@@ -25846,6 +25987,10 @@ void main() {
         __publicField(this, "rafId", 0);
         __publicField(this, "clock", new Clock());
         __publicField(this, "disposers", []);
+        /** 当前交互气泡（不自动消失，需显式 dismiss） */
+        __publicField(this, "activeBubble", null);
+        /** 气泡动作回调：用户点击按钮时把 actionId 交给上层 */
+        __publicField(this, "onBubbleActionHandler", null);
         // 吐图标粒子
         __publicField(this, "thrownIcons", []);
         __publicField(this, "throwTimer", 0);
@@ -26120,14 +26265,77 @@ void main() {
           this.thrownIcons.push(icon);
         }
       }
-      /** 显示宠物气泡（主动关怀等文字） */
-      showBubble(text) {
+      /**
+       * 显示宠物气泡。
+       *
+       * 两种情况必须区分开，混在一起会出问题：
+       * - **瞬时气泡**（闲聊）：4 秒自动消失，`pointer-events: none`，不打扰操作。
+       * - **交互气泡**（带动作按钮）：必须一直显示到用户选择为止，且能点。
+       *   自动消失会导致「用户还没看到，审批就没了」，而审批是有时效要求的。
+       *
+       * @param text 气泡文案
+       * @param options.interactive 交互气泡（不自动消失、可点击）
+       * @param options.actions 动作按钮；点击时触发 onBubbleAction
+       * @param options.durationMs 瞬时气泡的停留时长，默认 4000
+       */
+      showBubble(text, options = {}) {
         if (!this.mountEl) return;
+        if (options.interactive) this.dismissBubble();
         const bubble = document.createElement("div");
-        bubble.className = "pet-bubble";
+        bubble.className = options.interactive ? "pet-bubble pet-bubble--interactive" : "pet-bubble";
         bubble.textContent = text;
+        if (options.actions && options.actions.length > 0) {
+          const row = document.createElement("div");
+          row.className = "pet-bubble__actions";
+          for (const action of options.actions) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "pet-bubble__btn";
+            button.textContent = action.label;
+            button.addEventListener("click", (event) => {
+              event.stopPropagation();
+              this.dismissBubble();
+              this.onBubbleActionHandler?.(action.actionId);
+            });
+            row.appendChild(button);
+          }
+          bubble.appendChild(row);
+        }
         this.mountEl.appendChild(bubble);
-        setTimeout(() => bubble.remove(), 4e3);
+        if (options.interactive) {
+          this.activeBubble = bubble;
+        } else {
+          const duration = options.durationMs ?? 4e3;
+          setTimeout(() => bubble.remove(), duration);
+        }
+      }
+      /**
+       * 关闭当前交互气泡。
+       *
+       * 信号过期、用户已回应、或场景卸载时都要调用 —— 否则会留下一个
+       * 永远点不动的残影，用户会以为系统卡住了。
+       */
+      dismissBubble() {
+        this.activeBubble?.remove();
+        this.activeBubble = null;
+      }
+      /**
+       * 按 AgentGate 的 animation_hint 播放对应动作。
+       *
+       * 只接受契约里定义的 4 个值。未知值退化为待机而不是抛错 ——
+       * 引擎新增 hint 时，旧版宠物应该安静降级，而不是崩掉整个场景。
+       * @param hint 动画提示
+       */
+      playHint(hint) {
+        const scriptId = HINT_TO_ACTION[hint] ?? "idle";
+        this.actions.playById(scriptId);
+      }
+      /**
+       * 注册气泡动作回调（供插件层回传 action_id）。
+       * @param handler 回调，参数为用户点击的动作 id
+       */
+      onBubbleAction(handler) {
+        this.onBubbleActionHandler = handler;
       }
       /** 开启/关闭宠物语音朗读 */
       setVoiceEnabled(enabled) {
@@ -26184,6 +26392,8 @@ void main() {
       dispose() {
         cancelAnimationFrame(this.rafId);
         this.disposers.forEach((d) => d());
+        this.dismissBubble();
+        this.onBubbleActionHandler = null;
         this.actions.stop();
         this.music.dispose();
         this.pet.dispose();
@@ -26204,7 +26414,7 @@ void main() {
         canvas.remove();
       }
     }
-    const BASE = "http://localhost:8080";
+    const BASE$1 = "http://localhost:8080";
     class ApiError extends Error {
       constructor(message, status, reason) {
         super(message);
@@ -26266,7 +26476,7 @@ void main() {
       async request(path, method = "GET", body) {
         const headers = { "Content-Type": "application/json" };
         if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
-        const res = await fetch(`${BASE}${path}`, {
+        const res = await fetch(`${BASE$1}${path}`, {
           method,
           headers,
           body: body ? JSON.stringify(body) : void 0
@@ -26288,7 +26498,7 @@ void main() {
       async requestForm(path, form) {
         const headers = {};
         if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
-        const res = await fetch(`${BASE}${path}`, {
+        const res = await fetch(`${BASE$1}${path}`, {
           method: "POST",
           headers,
           body: form
@@ -26965,6 +27175,129 @@ void main() {
         }
       }
     }
+    const GATE_ACTION_IDS = ["approve", "dismiss", "mute_1h"];
+    const BASE = "/dsh-pets";
+    const DEFAULT_INTERVAL_MS = 1e3;
+    const REQUEST_TIMEOUT_MS = 4e3;
+    async function request(path, init) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        return await fetch(`${BASE}${path}`, {
+          ...init,
+          signal: controller.signal,
+          credentials: "same-origin",
+          headers: {
+            accept: "application/json",
+            ...init?.body ? { "content-type": "application/json" } : {},
+            ...init?.headers ?? {}
+          }
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    function normalizeSignal(raw) {
+      if (!raw || typeof raw !== "object") return null;
+      const source = raw;
+      if (typeof source.id !== "string" || source.id === "") return null;
+      const presentation = source.presentation && typeof source.presentation === "object" ? source.presentation : {};
+      const bubbleText = typeof presentation.bubble_text === "string" ? presentation.bubble_text : "";
+      if (bubbleText === "") return null;
+      const rawActions = Array.isArray(presentation.actions) ? presentation.actions : [];
+      const actions = [];
+      for (const item of rawActions) {
+        if (!item || typeof item !== "object") continue;
+        const action = item;
+        const label = typeof action.label === "string" ? action.label : "";
+        const actionId = typeof action.action_id === "string" ? action.action_id : "";
+        if (label === "" || !GATE_ACTION_IDS.includes(actionId)) continue;
+        actions.push({ label, actionId });
+      }
+      return {
+        id: source.id,
+        policy_id: typeof source.policy_id === "string" ? source.policy_id : "",
+        decision: source.decision === "suggest" || source.decision === "suppress" ? source.decision : "require_approval",
+        presentation: {
+          animation_hint: typeof presentation.animation_hint === "string" ? presentation.animation_hint : "idle_shift",
+          bubble_text: bubbleText,
+          actions
+        },
+        expires_at: typeof source.expires_at === "string" ? source.expires_at : null,
+        created_at: typeof source.created_at === "string" ? source.created_at : "",
+        audit_level: typeof source.audit_level === "string" ? source.audit_level : "summary"
+      };
+    }
+    function pollSignals(handlers, intervalMs = DEFAULT_INTERVAL_MS) {
+      const seen = /* @__PURE__ */ new Set();
+      let stopped = false;
+      let timer;
+      let showing = null;
+      const tick = async () => {
+        if (stopped) return;
+        try {
+          const response = await request("/gate/signals.json");
+          if (response.status === 503) {
+            handlers.onError?.("bridge_not_configured");
+            if (showing !== null) {
+              showing = null;
+              handlers.onClear();
+            }
+            return;
+          }
+          if (!response.ok) {
+            handlers.onError?.(`HTTP ${response.status}`);
+            return;
+          }
+          const body = await response.json();
+          const list = Array.isArray(body.signals) ? body.signals : [];
+          const pending = [];
+          for (const raw of list) {
+            const signal = normalizeSignal(raw);
+            if (signal) pending.push(signal);
+          }
+          if (pending.length === 0) {
+            if (showing !== null) {
+              showing = null;
+              handlers.onClear();
+            }
+            return;
+          }
+          const fresh = pending.find((signal) => !seen.has(signal.id));
+          if (fresh) {
+            seen.add(fresh.id);
+            showing = fresh.id;
+            handlers.onSignal(fresh);
+          } else if (showing !== null && !pending.some((s) => s.id === showing)) {
+            showing = null;
+            handlers.onClear();
+          }
+        } catch (error) {
+          handlers.onError?.(error instanceof Error ? error.message : String(error));
+        } finally {
+          if (!stopped) timer = setTimeout(() => void tick(), intervalMs);
+        }
+      };
+      void tick();
+      return {
+        stop() {
+          stopped = true;
+          if (timer !== void 0) clearTimeout(timer);
+        },
+        async refresh() {
+          if (stopped) return;
+          if (timer !== void 0) clearTimeout(timer);
+          await tick();
+        }
+      };
+    }
+    async function respondSignal(signalId, actionId) {
+      const response = await request("/gate/respond.json", {
+        method: "POST",
+        body: JSON.stringify({ signal_id: signalId, action_id: actionId })
+      });
+      return response.ok;
+    }
     const BASE_WIDTH = 296;
     const BASE_HEIGHT = 336;
     const MIN_SCALE = 0.5;
@@ -27074,6 +27407,48 @@ void main() {
           setVoiceStatus("idle");
         };
       }, [config.voice, config.quiet, config.backendBase, config.lang, mounted]);
+      React.useEffect(() => {
+        if (!mounted || !config.enabled) return;
+        if (!config.gateBridgeBase) return;
+        let pending = null;
+        const poller = pollSignals(
+          {
+            onSignal: (signal) => {
+              const scene = sceneRef.current;
+              if (!scene) return;
+              pending = signal;
+              scene.playHint(signal.presentation.animation_hint);
+              scene.showBubble(signal.presentation.bubble_text, {
+                interactive: true,
+                actions: signal.presentation.actions
+              });
+            },
+            onClear: () => {
+              pending = null;
+              sceneRef.current?.dismissBubble();
+            },
+            onError: () => {
+            }
+          },
+          config.gatePollIntervalMs
+        );
+        sceneRef.current?.onBubbleAction((actionId) => {
+          const target = pending;
+          pending = null;
+          if (!target) return;
+          void respondSignal(target.id, actionId);
+        });
+        return () => {
+          poller.stop();
+          sceneRef.current?.onBubbleAction(() => {
+          });
+        };
+      }, [
+        mounted,
+        config.enabled,
+        config.gateBridgeBase,
+        config.gatePollIntervalMs
+      ]);
       const handleDragStart = React.useCallback((event) => {
         if (event.button !== 0) return;
         const rect = rootRef.current?.getBoundingClientRect();
@@ -27207,7 +27582,7 @@ void main() {
         }
       );
     }
-    const styles = "/**\n * 插件样式。\n *\n * 铁律：**所有选择器都必须挂在 .hmp-root 或 .hmp-card 下**。\n * client/src/styles.css 里那套 `* { margin:0 }` / `:root { --bg… }` / `body {…}`\n * 是为了独立 SPA 写的，搬进宿主页面会直接改掉 DSH 的全局排版。\n * 这份文件一个裸标签选择器都不能有。\n */\n\n.hmp-root {\n  position: fixed;\n  z-index: 2147483000;\n  display: flex;\n  flex-direction: column;\n  box-sizing: border-box;\n  overflow: hidden;\n  border: 1px solid var(--vscode-panel-border, #2a3040);\n  border-radius: 12px;\n  background: var(--vscode-editor-background, #14171f);\n  color: var(--vscode-foreground, #e6e9f0);\n  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);\n  font-family: inherit;\n  user-select: none;\n  touch-action: none;\n}\n\n.hmp-root *,\n.hmp-card * {\n  box-sizing: border-box;\n}\n\n/* ── 标题栏 ─────────────────────────────────────────────── */\n.hmp-titlebar {\n  display: flex;\n  flex: 0 0 auto;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 6px 0 10px;\n  border-bottom: 1px solid var(--vscode-panel-border, #2a3040);\n  cursor: grab;\n  background: color-mix(in srgb, var(--vscode-foreground, #e6e9f0) 6%, transparent);\n}\n\n.hmp-titlebar:active {\n  cursor: grabbing;\n}\n\n.hmp-title {\n  flex: 1 1 auto;\n  overflow: hidden;\n  font-size: 12px;\n  opacity: 0.75;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.hmp-actions {\n  display: flex;\n  flex: 0 0 auto;\n  gap: 2px;\n}\n\n.hmp-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  padding: 0;\n  border: 0;\n  border-radius: 5px;\n  background: transparent;\n  color: inherit;\n  font-size: 11px;\n  line-height: 1;\n  cursor: pointer;\n  opacity: 0.7;\n}\n\n.hmp-btn:hover {\n  background: color-mix(in srgb, var(--vscode-foreground, #e6e9f0) 12%, transparent);\n  opacity: 1;\n}\n\n.hmp-btn.is-on {\n  opacity: 1;\n  background: color-mix(in srgb, #ff6b9d 26%, transparent);\n}\n\n/* 语音状态灯 */\n.hmp-dot {\n  flex: 0 0 auto;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: #58607a;\n}\n\n.hmp-dot--listening {\n  background: #4ade80;\n}\n\n.hmp-dot--speech {\n  background: #ff6b9d;\n}\n\n.hmp-dot--recognizing {\n  background: #fbbf24;\n}\n\n/* ── 舞台（WebGL 画布容器）─────────────────────────────── */\n.hmp-stage {\n  position: relative;\n  flex: 1 1 auto;\n  /* 必须给真实尺寸：0 高度会让 WebGL 视口塌成 0 */\n  min-height: 0;\n  overflow: hidden;\n}\n\n.hmp-stage canvas {\n  display: block;\n  width: 100%;\n  height: 100%;\n}\n\n.hmp-error {\n  position: absolute;\n  inset: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n  color: #ffb4c6;\n  font-size: 11px;\n  line-height: 1.5;\n  text-align: center;\n  word-break: break-word;\n}\n\n/* 右下角拖拽缩放热区 */\n.hmp-resize {\n  position: absolute;\n  right: 0;\n  bottom: 0;\n  width: 16px;\n  height: 16px;\n  cursor: nwse-resize;\n  background: linear-gradient(\n    135deg,\n    transparent 0 50%,\n    color-mix(in srgb, var(--vscode-foreground, #e6e9f0) 26%, transparent) 50% 100%\n  );\n}\n\n/* ── 折叠徽标 ───────────────────────────────────────────── */\n.hmp-badge {\n  position: fixed;\n  z-index: 2147483000;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 44px;\n  height: 44px;\n  padding: 0;\n  border: 1px solid var(--vscode-panel-border, #2a3040);\n  border-radius: 50%;\n  background: var(--vscode-editor-background, #14171f);\n  box-shadow: 0 8px 20px rgb(0 0 0 / 45%);\n  font-size: 18px;\n  cursor: pointer;\n}\n\n.hmp-badge:hover {\n  border-color: #ff6b9d;\n}\n\n/* ── 设置卡片（DSH 设置页内）────────────────────────────── */\n.hmp-card {\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  font-family: inherit;\n  font-size: 13px;\n  line-height: 1.5;\n  color: inherit;\n}\n\n.hmp-card--summary {\n  flex-direction: row;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.hmp-card__head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.hmp-card__title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 600;\n}\n\n.hmp-card__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 10px;\n  padding-top: 4px;\n  border-top: 1px solid color-mix(in srgb, currentcolor 12%, transparent);\n}\n\n.hmp-group {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.hmp-group__title {\n  font-size: 11px;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  opacity: 0.55;\n}\n\n.hmp-row {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 16px;\n}\n\n.hmp-row__text {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.hmp-row__label {\n  font-size: 13px;\n}\n\n.hmp-row__hint {\n  margin-top: 2px;\n  font-size: 11px;\n  line-height: 1.45;\n  opacity: 0.55;\n}\n\n.hmp-row__control {\n  display: flex;\n  flex: 0 0 auto;\n  align-items: center;\n  gap: 8px;\n}\n\n.hmp-value {\n  min-width: 44px;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n  text-align: right;\n  opacity: 0.6;\n}\n\n.hmp-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: color-mix(in srgb, currentcolor 10%, transparent);\n  font-size: 11px;\n  opacity: 0.8;\n}\n\n.hmp-pill.is-on {\n  color: #ff9dbd;\n  background: color-mix(in srgb, #ff6b9d 18%, transparent);\n  opacity: 1;\n}\n\n.hmp-input {\n  width: 220px;\n  padding: 4px 8px;\n  border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);\n  border-radius: 6px;\n  background: transparent;\n  color: inherit;\n  font-family: inherit;\n  font-size: 12px;\n}\n\n.hmp-input:focus {\n  border-color: #ff6b9d;\n  outline: none;\n}\n\n.hmp-btn-text {\n  padding: 4px 10px;\n  border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);\n  border-radius: 6px;\n  background: transparent;\n  color: inherit;\n  font-family: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.hmp-btn-text:hover:not(:disabled) {\n  border-color: #ff6b9d;\n}\n\n.hmp-btn-text:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n\n.hmp-status {\n  font-size: 11px;\n  opacity: 0.6;\n}\n\n.hmp-status.is-ok {\n  color: #4ade80;\n  opacity: 1;\n}\n\n.hmp-status.is-bad {\n  color: #f87171;\n  opacity: 1;\n}\n";
+    const styles = "/**\n * 插件样式。\n *\n * 铁律：**所有选择器都必须挂在 .hmp-root 或 .hmp-card 下**。\n * client/src/styles.css 里那套 `* { margin:0 }` / `:root { --bg… }` / `body {…}`\n * 是为了独立 SPA 写的，搬进宿主页面会直接改掉 DSH 的全局排版。\n * 这份文件一个裸标签选择器都不能有。\n */\n\n.hmp-root {\n  position: fixed;\n  z-index: 2147483000;\n  display: flex;\n  flex-direction: column;\n  box-sizing: border-box;\n  overflow: hidden;\n  border: 1px solid var(--vscode-panel-border, #2a3040);\n  border-radius: 12px;\n  background: var(--vscode-editor-background, #14171f);\n  color: var(--vscode-foreground, #e6e9f0);\n  box-shadow: 0 12px 32px rgb(0 0 0 / 45%);\n  font-family: inherit;\n  user-select: none;\n  touch-action: none;\n}\n\n.hmp-root *,\n.hmp-card * {\n  box-sizing: border-box;\n}\n\n/* ── 标题栏 ─────────────────────────────────────────────── */\n.hmp-titlebar {\n  display: flex;\n  flex: 0 0 auto;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 6px 0 10px;\n  border-bottom: 1px solid var(--vscode-panel-border, #2a3040);\n  cursor: grab;\n  background: color-mix(in srgb, var(--vscode-foreground, #e6e9f0) 6%, transparent);\n}\n\n.hmp-titlebar:active {\n  cursor: grabbing;\n}\n\n.hmp-title {\n  flex: 1 1 auto;\n  overflow: hidden;\n  font-size: 12px;\n  opacity: 0.75;\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n.hmp-actions {\n  display: flex;\n  flex: 0 0 auto;\n  gap: 2px;\n}\n\n.hmp-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 22px;\n  height: 22px;\n  padding: 0;\n  border: 0;\n  border-radius: 5px;\n  background: transparent;\n  color: inherit;\n  font-size: 11px;\n  line-height: 1;\n  cursor: pointer;\n  opacity: 0.7;\n}\n\n.hmp-btn:hover {\n  background: color-mix(in srgb, var(--vscode-foreground, #e6e9f0) 12%, transparent);\n  opacity: 1;\n}\n\n.hmp-btn.is-on {\n  opacity: 1;\n  background: color-mix(in srgb, #ff6b9d 26%, transparent);\n}\n\n/* 语音状态灯 */\n.hmp-dot {\n  flex: 0 0 auto;\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: #58607a;\n}\n\n.hmp-dot--listening {\n  background: #4ade80;\n}\n\n.hmp-dot--speech {\n  background: #ff6b9d;\n}\n\n.hmp-dot--recognizing {\n  background: #fbbf24;\n}\n\n/* ── 舞台（WebGL 画布容器）─────────────────────────────── */\n.hmp-stage {\n  position: relative;\n  flex: 1 1 auto;\n  /* 必须给真实尺寸：0 高度会让 WebGL 视口塌成 0 */\n  min-height: 0;\n  overflow: hidden;\n}\n\n.hmp-stage canvas {\n  display: block;\n  width: 100%;\n  height: 100%;\n}\n\n.hmp-error {\n  position: absolute;\n  inset: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 12px;\n  color: #ffb4c6;\n  font-size: 11px;\n  line-height: 1.5;\n  text-align: center;\n  word-break: break-word;\n}\n\n/* 右下角拖拽缩放热区 */\n.hmp-resize {\n  position: absolute;\n  right: 0;\n  bottom: 0;\n  width: 16px;\n  height: 16px;\n  cursor: nwse-resize;\n  background: linear-gradient(\n    135deg,\n    transparent 0 50%,\n    color-mix(in srgb, var(--vscode-foreground, #e6e9f0) 26%, transparent) 50% 100%\n  );\n}\n\n/* ── 折叠徽标 ───────────────────────────────────────────── */\n.hmp-badge {\n  position: fixed;\n  z-index: 2147483000;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 44px;\n  height: 44px;\n  padding: 0;\n  border: 1px solid var(--vscode-panel-border, #2a3040);\n  border-radius: 50%;\n  background: var(--vscode-editor-background, #14171f);\n  box-shadow: 0 8px 20px rgb(0 0 0 / 45%);\n  font-size: 18px;\n  cursor: pointer;\n}\n\n.hmp-badge:hover {\n  border-color: #ff6b9d;\n}\n\n/* ── 设置卡片（DSH 设置页内）────────────────────────────── */\n.hmp-card {\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  font-family: inherit;\n  font-size: 13px;\n  line-height: 1.5;\n  color: inherit;\n}\n\n.hmp-card--summary {\n  flex-direction: row;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 8px;\n}\n\n.hmp-card__head {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.hmp-card__title {\n  margin: 0;\n  font-size: 14px;\n  font-weight: 600;\n}\n\n.hmp-card__foot {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 10px;\n  padding-top: 4px;\n  border-top: 1px solid color-mix(in srgb, currentcolor 12%, transparent);\n}\n\n.hmp-group {\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.hmp-group__title {\n  font-size: 11px;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  opacity: 0.55;\n}\n\n.hmp-row {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 16px;\n}\n\n.hmp-row__text {\n  flex: 1 1 auto;\n  min-width: 0;\n}\n\n.hmp-row__label {\n  font-size: 13px;\n}\n\n.hmp-row__hint {\n  margin-top: 2px;\n  font-size: 11px;\n  line-height: 1.45;\n  opacity: 0.55;\n}\n\n.hmp-row__control {\n  display: flex;\n  flex: 0 0 auto;\n  align-items: center;\n  gap: 8px;\n}\n\n.hmp-value {\n  min-width: 44px;\n  font-size: 11px;\n  font-variant-numeric: tabular-nums;\n  text-align: right;\n  opacity: 0.6;\n}\n\n.hmp-pill {\n  padding: 1px 8px;\n  border-radius: 999px;\n  background: color-mix(in srgb, currentcolor 10%, transparent);\n  font-size: 11px;\n  opacity: 0.8;\n}\n\n.hmp-pill.is-on {\n  color: #ff9dbd;\n  background: color-mix(in srgb, #ff6b9d 18%, transparent);\n  opacity: 1;\n}\n\n.hmp-input {\n  width: 220px;\n  padding: 4px 8px;\n  border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);\n  border-radius: 6px;\n  background: transparent;\n  color: inherit;\n  font-family: inherit;\n  font-size: 12px;\n}\n\n.hmp-input--narrow {\n  width: 100px;\n}\n\n.hmp-input:focus {\n  border-color: #ff6b9d;\n  outline: none;\n}\n\n.hmp-btn-text {\n  padding: 4px 10px;\n  border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);\n  border-radius: 6px;\n  background: transparent;\n  color: inherit;\n  font-family: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.hmp-btn-text:hover:not(:disabled) {\n  border-color: #ff6b9d;\n}\n\n.hmp-btn-text:disabled {\n  opacity: 0.4;\n  cursor: default;\n}\n\n.hmp-status {\n  font-size: 11px;\n  opacity: 0.6;\n}\n\n.hmp-status.is-ok {\n  color: #4ade80;\n  opacity: 1;\n}\n\n.hmp-status.is-bad {\n  color: #f87171;\n  opacity: 1;\n}\n";
     const inject = ["slots", "locale"];
     const CONTAINER_ID = "dsh-hackmagic-pets-root";
     const STYLE_ID = "dsh-hackmagic-pets-style";
