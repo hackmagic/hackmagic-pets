@@ -140,11 +140,11 @@ async function main() {
     console.log('\n[1] 路由注册')
     check(host.name === 'dsh-hackmagic-pets', "导出 name='dsh-hackmagic-pets'")
     check(Array.isArray(host.inject) && host.inject.includes('webServer'), "inject 含 'webServer'")
-    check(routes.length === 4, `注册了 4 条路由（实际 ${routes.length}）`)
+    check(routes.length === 6, `注册了 6 条路由（实际 ${routes.length}）`)
     const exactPaths = routes.filter((r) => r.kind === 'exact').map((r) => r.path).sort()
     check(
       exactPaths.join(',') ===
-        '/dsh-pets/config.json,/dsh-pets/health.json,/dsh-pets/meta.json',
+        '/dsh-pets/config.json,/dsh-pets/gate/respond.json,/dsh-pets/gate/signals.json,/dsh-pets/health.json,/dsh-pets/meta.json',
       `exact 路由路径正确（实际 ${exactPaths.join(', ')}）`,
     )
     const prefix = routes.find((r) => r.kind === 'prefix')
@@ -165,6 +165,42 @@ async function main() {
         `${label} 403 响应体标明 loopback_only`,
       )
     }
+
+    // ---- 2b. AgentGate 桥接路由 ----
+    console.log('\n[2b] AgentGate 桥接路由')
+    for (const [label, method, urlPath] of [
+      ['signals', 'GET', '/dsh-pets/gate/signals.json'],
+      ['respond', 'POST', '/dsh-pets/gate/respond.json'],
+    ]) {
+      const res = await request(routes, method, urlPath, { host: 'evil.example.com' })
+      check(res.status === 403, `gate/${label} 非回环 Host → 403（实际 ${res.status}）`)
+    }
+
+    // 未配置 bridge：必须明确说没配，而不是猜端口
+    const gateSignalsNoBridge = await request(routes, 'GET', '/dsh-pets/gate/signals.json')
+    check(
+      gateSignalsNoBridge.status === 503,
+      `未配 bridge 时 gate/signals → 503（实际 ${gateSignalsNoBridge.status}）`,
+    )
+    check(
+      gateSignalsNoBridge.body.includes('bridge_not_configured'),
+      'signals 503 响应体标明 bridge_not_configured',
+    )
+
+    const gateRespondNoBridge = await request(routes, 'POST', '/dsh-pets/gate/respond.json', {
+      body: JSON.stringify({ signal_id: 'abc', action_id: 'approve' }),
+      headers: { 'content-type': 'application/json' },
+    })
+    check(
+      gateRespondNoBridge.status === 503,
+      `未配 bridge 时 gate/respond → 503（实际 ${gateRespondNoBridge.status}）`,
+    )
+
+    // respond 只接受 POST
+    const gateGet = await request(routes, 'GET', '/dsh-pets/gate/signals.json', {
+      body: undefined,
+    })
+    check(gateGet.status === 200 || gateGet.status === 503, 'gate/signals 接受 GET')
 
     // ---- 3. 配置读取 ----
     console.log('\n[3] 配置读取')
@@ -277,6 +313,124 @@ async function main() {
     check(noBackend.body.includes('backend_not_configured'), '503 响应体标明 backend_not_configured')
 
     fixture.close()
+
+    // ---- 7b. AgentGate 桥接：真转发 ----
+    console.log('\n[7b] AgentGate 桥接：真转发')
+    // 起一个假 bridge，实现契约里的三条路由
+    let bridgeGot = []
+    const bridge = http.createServer((req, res) => {
+      const url = req.url ?? '/'
+      bridgeGot.push(`${req.method} ${url}`)
+      if (req.method === 'GET' && url === '/v1/signals/pending') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({
+          signals: [{
+            id: 'sig-1',
+            policy_id: 'morning-focus-protection',
+            decision: 'require_approval',
+            presentation: {
+              animation_hint: 'alert',
+              bubble_text: '进入 50 分钟专注？',
+              actions: [
+                { label: '批准', action_id: 'approve' },
+                { label: '忽略', action_id: 'dismiss' },
+              ],
+            },
+            expires_at: null,
+            created_at: '2026-11-20T01:00:00Z',
+            trigger_event_id: 'evt-1',
+            audit_level: 'summary',
+          }],
+        }))
+        return
+      }
+      const respond = /^\/v1\/signals\/([^/]+)\/respond$/.exec(url)
+      if (req.method === 'POST' && respond) {
+        let body = ''
+        req.on('data', (c) => { body += c })
+        req.on('end', () => {
+          let parsed = {}
+          try { parsed = JSON.parse(body) } catch { /* 保持空对象 */ }
+          if (!['approve', 'dismiss', 'mute_1h'].includes(parsed.action_id)) {
+            res.writeHead(404, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ error: { code: 'unknown_action' } }))
+            return
+          }
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({
+            signal_id: respond[1], action_id: parsed.action_id,
+            muted_now: parsed.action_id === 'mute_1h', policy_muted: false,
+          }))
+        })
+        return
+      }
+      res.writeHead(404, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: { code: 'not_found' } }))
+    })
+    await new Promise((resolve) => bridge.listen(0, '127.0.0.1', resolve))
+    const bridgePort = bridge.address().port
+
+    await request(routes, 'PUT', '/dsh-pets/config.json', {
+      body: JSON.stringify({ gateBridgeBase: `http://127.0.0.1:${bridgePort}` }),
+      headers: { 'content-type': 'application/json' },
+    })
+
+    const signalsOk = await request(routes, 'GET', '/dsh-pets/gate/signals.json')
+    check(signalsOk.status === 200, `配 bridge 后 gate/signals → 200（实际 ${signalsOk.status}）`)
+    const signalsBody = JSON.parse(signalsOk.body)
+    check(Array.isArray(signalsBody.signals) && signalsBody.signals.length === 1, '返回 1 条信号')
+    const sig = signalsBody.signals[0]
+    // 关键不变量：presentation 原样透传，宿主不重写文案
+    check(sig.presentation.bubble_text === '进入 50 分钟专注？', 'bubble_text 原样透传')
+    check(sig.presentation.animation_hint === 'alert', 'animation_hint 原样透传')
+    check(sig.presentation.actions.length === 2, '动作数量原样透传')
+    check(sig.presentation.actions[0].action_id === 'approve', '动作 id 原样透传')
+
+    const respondOk = await request(routes, 'POST', '/dsh-pets/gate/respond.json', {
+      body: JSON.stringify({ signal_id: 'sig-1', action_id: 'dismiss' }),
+      headers: { 'content-type': 'application/json' },
+    })
+    check(respondOk.status === 200, `gate/respond 合法动作 → 200（实际 ${respondOk.status}）`)
+    check(respondOk.body.includes('dismiss'), '回执把 action_id 带回')
+    check(
+      bridgeGot.includes('POST /v1/signals/sig-1/respond'),
+      '确实转发到了 bridge 的 respond 路由',
+    )
+
+    // 白名单：瞎编的动作必须在到达 bridge 前被拒
+    const before = bridgeGot.length
+    const badAction = await request(routes, 'POST', '/dsh-pets/gate/respond.json', {
+      body: JSON.stringify({ signal_id: 'sig-1', action_id: 'delete_everything' }),
+      headers: { 'content-type': 'application/json' },
+    })
+    check(badAction.status === 400, `非法 action_id → 400（实际 ${badAction.status}）`)
+    check(badAction.body.includes('invalid_action_id'), '400 响应体标明 invalid_action_id')
+    check(bridgeGot.length === before, '非法动作没有打到 bridge')
+
+    // 缺 signal_id
+    const noSignal = await request(routes, 'POST', '/dsh-pets/gate/respond.json', {
+      body: JSON.stringify({ action_id: 'approve' }),
+      headers: { 'content-type': 'application/json' },
+    })
+    check(noSignal.status === 400, `缺 signal_id → 400（实际 ${noSignal.status}）`)
+
+    // 关闭插件的总开关后不再下发信号
+    await request(routes, 'PUT', '/dsh-pets/config.json', {
+      body: JSON.stringify({ enabled: false }),
+      headers: { 'content-type': 'application/json' },
+    })
+    const disabled = await request(routes, 'GET', '/dsh-pets/gate/signals.json')
+    check(disabled.status === 200, '禁用后 gate/signals 仍 200（不报错）')
+    check(
+      JSON.parse(disabled.body).signals.length === 0,
+      '禁用后不返回任何信号（审批面被拔掉）',
+    )
+    await request(routes, 'PUT', '/dsh-pets/config.json', {
+      body: JSON.stringify({ enabled: true }),
+      headers: { 'content-type': 'application/json' },
+    })
+
+    bridge.close()
 
     // ---- 8. 落盘 ----
     console.log('\n[8] 配置落盘')

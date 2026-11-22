@@ -49,13 +49,25 @@ export const DEFAULT_CONFIG = Object.freeze({
   backendBase: '',
   /** 可选：后端访问令牌（走插件宿主代理，不落在浏览器 storage） */
   backendToken: '',
+  /**
+   * 可选：AgentGate bridge 基址，如 `http://127.0.0.1:3778`。
+   *
+   * **默认为空是刻意的**：bridge 会下发审批请求，一个猜端口的适配器
+   * 会欢快地和碰巧监听在那儿的其它进程对话。必须由用户显式填写。
+   */
+  gateBridgeBase: '',
+  /** 信号轮询间隔（毫秒）。bridge 没有推送通道，只能轮询。 */
+  gatePollIntervalMs: 1000,
 })
 
 /** 每类字段的取值范围/类型守卫，用于净化 PUT 上来的不可信输入。 */
 const NUMBER_BOUNDS = {
   scale: [0.5, 2],
   opacity: [0.3, 1],
+  // 轮询过快会打爆 bridge 的限流（默认 60 次/分钟），过慢则审批会迟到
+  gatePollIntervalMs: [500, 30_000],
 }
+const GATE_POLL_BOUNDS = NUMBER_BOUNDS.gatePollIntervalMs
 
 function pickBool(value, fallback) {
   return typeof value === 'boolean' ? value : fallback
@@ -113,10 +125,18 @@ export function sanitizeConfig(input, current = DEFAULT_CONFIG) {
   next.y = pickCoord(src.y, base.y)
   next.lang = pickLang(src.lang, base.lang)
   next.backendBase = pickString(src.backendBase, base.backendBase, 512)
+  next.gateBridgeBase = pickString(src.gateBridgeBase, base.gateBridgeBase, 512)
+  next.gatePollIntervalMs = pickNumber(
+    src.gatePollIntervalMs,
+    base.gatePollIntervalMs,
+    GATE_POLL_BOUNDS,
+  )
   next.backendToken = pickString(src.backendToken, base.backendToken, 4096)
 
   // 后端基址只接受 http(s)，避免 javascript:/file: 之类被塞进前端
   if (next.backendBase && !/^https?:\/\//i.test(next.backendBase)) next.backendBase = ''
+  // 同样的形状校验：bridge 只可能是本地 HTTP 服务
+  if (next.gateBridgeBase && !/^https?:\/\//i.test(next.gateBridgeBase)) next.gateBridgeBase = ''
 
   return next
 }

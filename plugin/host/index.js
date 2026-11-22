@@ -43,6 +43,18 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 /** 配置 PUT 的体积上限：配置本身就是几十个标量，超过说明不是我们发的。 */
 const CONFIG_BODY_LIMIT = 64 * 1024
 
+/**
+ * AgentGate 契约里允许的动作 id。
+ *
+ * 必须在宿主侧再校验一次：浏览器半边可以被页面脚本改写，
+ * 而 respond 会直接改变引擎状态。引擎自己也会拒绝未知动作，
+ * 但这层校验让「前端传了个瞎编的值」在到达引擎前就被挡下。
+ */
+const GATE_ACTION_IDS = new Set(['approve', 'dismiss', 'mute_1h'])
+
+/** 查询 bridge 的超时：信号轮询每秒一次，卡住会积压。 */
+const GATE_TIMEOUT_MS = 5000
+
 /** 反代透传的响应头白名单（其余由 ack 语义决定，不盲转）。 */
 const HOP_BY_HOP = new Set([
   'connection',
@@ -156,6 +168,57 @@ async function probeBackend(config) {
       reachable: false,
       base,
       detail: error instanceof Error ? error.message : String(error),
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 调用 AgentGate bridge。
+ *
+ * 只做透明的转发与错误归类，**不重写 body**：
+ * 信号里的 `presentation` 是策略事实，任何重排或改写都会让
+ * 审计日志与用户实际看到的对不上。
+ *
+ * @param {string} base bridge 基址
+ * @param {string} route 路径
+ * @param {{method?: string, body?: unknown}} [options] 请求选项
+ * @returns {Promise<{ok: boolean, status: number, body: any}>} 转发结果
+ */
+async function callGateBridge(base, route, options = {}) {
+  const method = options.method ?? 'GET'
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), GATE_TIMEOUT_MS)
+  try {
+    const response = await fetch(new URL(route, base), {
+      method,
+      signal: controller.signal,
+      headers: {
+        accept: 'application/json',
+        ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+      redirect: 'manual',
+    })
+    const text = await response.text()
+    let body
+    try {
+      body = text.trim() === '' ? {} : JSON.parse(text)
+    } catch {
+      body = { error: { code: 'upstream_invalid_json', message: text.slice(0, 200) } }
+    }
+    return { ok: response.ok, status: response.status, body }
+  } catch (error) {
+    return {
+      ok: false,
+      status: 502,
+      body: {
+        error: {
+          code: 'bridge_unreachable',
+          message: error instanceof Error ? error.message : String(error),
+        },
+      },
     }
   } finally {
     clearTimeout(timer)
@@ -302,6 +365,73 @@ export async function apply(ctx) {
                 enabled: cached.enabled,
                 backend,
               })
+            },
+          }),
+
+          // ---- AgentGate 桥接（可选）----------------------------------
+          //
+          // 浏览器半边不能直接连 bridge：bridge 会下发审批请求，
+          // 直连既要把 bridge 的 CORS 放宽，又等于把「谁能回答审批」
+          // 交给页面自身的 origin。走宿主代理后，这三条性质得以保留：
+          //   1. bridge 不需要知道 Web UI 的 origin
+          //   2. 只有这条路由能到达 /respond
+          //   3. 关掉插件即拔掉审批面
+          webCtx.webServer.register({
+            kind: 'exact',
+            path: `${ROUTE_PREFIX}/gate/signals.json`,
+            handler: async (req, res) => {
+              if (!isLoopback(req)) return sendJson(res, 403, { error: 'loopback_only' })
+              if (!cached.enabled) return sendJson(res, 200, { signals: [] })
+              // 没配 bridge 就明确说没配，绝不猜端口 ——
+              // 猜错端口会把审批请求发给碰巧监听在那儿的其它进程
+              if (!cached.gateBridgeBase) {
+                return sendJson(res, 503, { error: 'bridge_not_configured' })
+              }
+
+              const proxied = await callGateBridge(cached.gateBridgeBase, '/v1/signals/pending')
+              if (!proxied.ok) return sendJson(res, proxied.status, proxied.body)
+
+              // 原样透传，不重排、不裁剪、不改写文案
+              const signals = Array.isArray(proxied.body?.signals) ? proxied.body.signals : []
+              return sendJson(res, 200, { signals })
+            },
+          }),
+
+          webCtx.webServer.register({
+            kind: 'exact',
+            path: `${ROUTE_PREFIX}/gate/respond.json`,
+            handler: async (req, res) => {
+              if (!isLoopback(req)) return sendJson(res, 403, { error: 'loopback_only' })
+
+              const method = (req.method ?? 'GET').toUpperCase()
+              if (method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' })
+              if (!cached.enabled) return sendJson(res, 409, { error: 'plugin_disabled' })
+              if (!cached.gateBridgeBase) {
+                return sendJson(res, 503, { error: 'bridge_not_configured' })
+              }
+
+              const parsed = await readJsonBody(req)
+              if (!parsed.ok) return sendJson(res, parsed.status, { error: parsed.error })
+
+              const body = parsed.value && typeof parsed.value === 'object' ? parsed.value : {}
+              const signalId = typeof body.signal_id === 'string' ? body.signal_id.trim() : ''
+              const actionId = typeof body.action_id === 'string' ? body.action_id.trim() : ''
+
+              if (signalId === '') return sendJson(res, 400, { error: 'missing_signal_id' })
+              // 白名单：动作只能来自契约里的三个，不能让前端自造
+              if (!GATE_ACTION_IDS.has(actionId)) {
+                return sendJson(res, 400, { error: 'invalid_action_id' })
+              }
+
+              const proxied = await callGateBridge(
+                cached.gateBridgeBase,
+                `/v1/signals/${encodeURIComponent(signalId)}/respond`,
+                {
+                  method: 'POST',
+                  body: { action_id: actionId, responded_at: new Date().toISOString() },
+                },
+              )
+              return sendJson(res, proxied.status, proxied.body)
             },
           }),
 
