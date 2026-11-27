@@ -5,6 +5,42 @@
 <!-- 模板：从 acceptance.md 第 5 节复制，逐条填写后提交 -->
 
 ## 记录列表
+## [PG 全链路类型适配：CI 四作业首次全绿] · S 级 · 2026-11-27
+
+- 涉及模块：server（repo / migrations / db）、CI
+- 涉及文件/接口：
+  - server：`src/repo.rs`（All UUID/NUMERIC/TIMESTAMPTZ 适配）、
+    `migrations/001_init.sql`（pgvector 可选、users 唯一约束）、`src/db.rs`（回归测试）
+  - 受影响接口：注册、登录、商店发布/审核/列表/购买/下载、订单、授权
+- 问题性质：**S 级**（数据持久化 + 鉴权一致性）；CI e2e 自 2026-11-22 起连续失败
+- 自查单结果：9/9 通过
+- 背景：上一提交让迁移真正执行后，**逐层**暴露出 PG 路径从未被验证的事实。
+  每修一层就浮出下一层，共 8 层：
+  1. `CREATE EXTENSION vector` 是硬依赖 → CI 的 postgres:16 不装 pgvector，首句失败
+  2. `users.email` 缺列级 UNIQUE → `ON CONFLICT (email)` 无法匹配
+  3. UUID 列按 `text` 绑定 → `column "id" is of type uuid but expression is of type text`
+  4. UUID 列按 `String` 解码 → 查询整体失败，被 `unwrap_or_default()` 吞成空列表
+  5. NUMERIC 列按 `f64` 解码 → 同上，静默失败
+  6. TIMESTAMPTZ 按 `i64` 绑定 → `timestamp with time zone but expression is of type bigint`
+  7. `licenses.id` 是 `lic_<user>_<asset>` 复合字符串，塞不进 UUID 列
+  8. 上述错误全部被 `unwrap_or_default()` 静默吞掉，故障不可见
+- 编译：✅ `cargo clippy --all-targets -- -D warnings` 零 error 零 warning
+- 测试：✅ `cargo test --all-targets` → **87 passed; 0 failed**（84 → 87，新增 3 条迁移约束回归）
+- 实测证据：
+  - 本地起 `postgres:16-alpine`（**无 pgvector**，与 CI 环境一致）+ server + ai-service
+  - `tests/e2e/e2e_flow.py` → **21 通过 / 0 失败**（修复前 CI 上 12 通过 / 2 失败）
+  - 数据真实落库：`users=3, assets=1, licenses=1, orders=1`
+  - 连续跑两轮均 21/21，同时验证迁移幂等性
+  - **CI run [45937575203](https://github.com/hackmagic/hackmagic-pets/actions/runs/45937575203)：
+    server / client / ai-service / e2e 四作业全部 ✅**
+- 已知限制：
+  - 本地验证用单实例 PG，未覆盖多实例/主从/连接池耗尽场景
+  - `admin.rs` 统计仍读 HashMap（已在 gap-analysis 登记），本次未动
+  - 退款收回授权在 PG 模式仍不完整（`LicenseRepo` 缺删除接口），本次未动
+- 结论：**通过**
+- 复核人（S 级）：**待第二人复核签字** —— 涉及数据持久化、鉴权一致性、付费授权判定
+  - 复核人：____　日期：____
+
 ## [修复 PG 建表缺失导致注册静默失败、发布恒 401] · S 级 · 2026-11-27
 
 - 涉及模块：server（db / main / routes::auth / routes::store）、CI

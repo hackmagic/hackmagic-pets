@@ -2,6 +2,30 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
 
+## [0.3.0] - 2026-11-27
+
+**PG 模式真正跑通。** CI 自 2026-11-22 起连续失败，根因是 PG 路径从未在真库上验证过；
+本版修复了从「迁移从不执行」到「类型不适配」的一整串缺陷，CI 四作业首次全绿。
+
+### 修复
+
+- **S 级数据持久化**：PG 模式下从未执行 `migrations/*.sql`，表不存在导致注册静默失败、发布接口恒 401。现在启动时自动幂等迁移，迁移失败拒绝启动
+- **S 级数据持久化**：补齐 PG 全链路类型适配
+  - `pgvector` 由硬依赖改为可选（无扩展时 `embedding` 降级为 `real[]`，列始终存在）
+  - `users.email` 补列级 `UNIQUE`（原只有 `LOWER(email)` 表达式索引，不满足 `ON CONFLICT` 推断）
+  - UUID 列写入显式 `::uuid`、读取显式 `::text`（sqlx 不会在 uuid 与 Rust `String` 间隐式转换）
+  - NUMERIC 列读取显式 `::float8`；TIMESTAMPTZ 写入用 `to_timestamp()`
+  - `licenses.id` 复合字符串改为由 PG 生成行 id，唯一性交给 `UNIQUE(user_id, asset_id)`
+- `publish_item` 查作者改为 repo 优先、回退内存镜像，与 `login` 同一数据源策略
+- 8 处 `unwrap_or_default()` 吞掉的查询错误改为记 `warn` 再降级，让故障可见
+- `server/Dockerfile` 基础镜像 `rust:1.82-alpine` → `1.85-alpine`（`cpufeatures v0.3.0` 需要 `edition2024`，Cargo 1.85 才稳定）
+
+### 验证
+
+- **CI 四作业全部通过**（server / client / ai-service / e2e），e2e 自 2026-11-22 起首次转绿
+- 本地在真实 PostgreSQL 16（无 pgvector，与 CI 同环境）实跑：21 通过 / 0 失败
+- `cargo clippy --all-targets -- -D warnings` 零 warning；`cargo test --all-targets` 87 passed
+
 ## [0.2.1] - 2026-11-27
 
 修复 0.2.0 发布后 CI 暴露的缺陷。0.2.0 的 Release 页面与 tag 保留，本版在其之上修正。
@@ -71,7 +95,7 @@
 | 门禁 | 命令 | 结果 |
 |------|------|------|
 | 服务端编译 | `cargo clippy --all-targets -- -D warnings` | 零 error 零 warning |
-| 服务端测试 | `cargo test --all-targets` | 84 passed |
+| 服务端测试 | `cargo test --all-targets` | 87 passed |
 | 客户端 Tauri 测试 | `cargo test --lib` | 116 passed |
 | 客户端测试 | `npm test` | 199 passed / 15 文件 |
 | 客户端类型检查 | `npx tsc --noEmit` | 0 错误 |
