@@ -1,8 +1,13 @@
 # ===== 构建阶段 =====
-# 注：不能再用 rust:1.82 —— 传递依赖 cpufeatures v0.3.0 需要 edition2024，
-# 该特性在 Cargo 1.85 才稳定；锁在 1.82 会导致镜像构建必然失败。
-# 这里用 stable，并随 Cargo.lock 一起由 CI 的 rust-toolchain stable 保持一致。
-FROM rust:1.85-alpine AS builder
+#
+# 为什么不钉死小版本：这份 Dockerfile 曾钉在 rust:1.82，而 Cargo.lock 里陆续进来了
+# 需要更高工具链的传递依赖（cpufeatures 要 edition2024 → 1.85；home 要 1.88；
+# icu_* 要 1.86）。每次依赖漂移都会让镜像构建失败，而 CI 的 server 作业用
+# `rust-toolchain@stable` 却能过 —— 两边版本不一致，红绿灯也就不可信。
+#
+# 因此这里跟随 stable tag，与 CI 保持同一策略：依赖需要多新的编译器，就自动用多新的。
+# 需要可复现构建时，用 digest 固定镜像（FROM rust:stable-alpine@sha256:...）而不是小版本号。
+FROM rust:stable-alpine AS builder
 WORKDIR /app
 
 # 依赖缓存（先拷贝 Cargo 文件）
