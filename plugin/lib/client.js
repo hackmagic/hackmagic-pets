@@ -5540,6 +5540,7 @@ window.__ModuleLoader__.load({
       }
     }
     const _lut = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "0a", "0b", "0c", "0d", "0e", "0f", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "1a", "1b", "1c", "1d", "1e", "1f", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "2a", "2b", "2c", "2d", "2e", "2f", "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "3a", "3b", "3c", "3d", "3e", "3f", "40", "41", "42", "43", "44", "45", "46", "47", "48", "49", "4a", "4b", "4c", "4d", "4e", "4f", "50", "51", "52", "53", "54", "55", "56", "57", "58", "59", "5a", "5b", "5c", "5d", "5e", "5f", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "6a", "6b", "6c", "6d", "6e", "6f", "70", "71", "72", "73", "74", "75", "76", "77", "78", "79", "7a", "7b", "7c", "7d", "7e", "7f", "80", "81", "82", "83", "84", "85", "86", "87", "88", "89", "8a", "8b", "8c", "8d", "8e", "8f", "90", "91", "92", "93", "94", "95", "96", "97", "98", "99", "9a", "9b", "9c", "9d", "9e", "9f", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "aa", "ab", "ac", "ad", "ae", "af", "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "ba", "bb", "bc", "bd", "be", "bf", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "ca", "cb", "cc", "cd", "ce", "cf", "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "da", "db", "dc", "dd", "de", "df", "e0", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "ea", "eb", "ec", "ed", "ee", "ef", "f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "fa", "fb", "fc", "fd", "fe", "ff"];
+    let _seed = 1234567;
     const DEG2RAD = Math.PI / 180;
     const RAD2DEG = 180 / Math.PI;
     function generateUUID() {
@@ -5556,8 +5557,101 @@ window.__ModuleLoader__.load({
     function euclideanModulo(n, m) {
       return (n % m + m) % m;
     }
+    function mapLinear(x, a1, a2, b1, b2) {
+      return b1 + (x - a1) * (b2 - b1) / (a2 - a1);
+    }
+    function inverseLerp(x, y, value) {
+      if (x !== y) {
+        return (value - x) / (y - x);
+      } else {
+        return 0;
+      }
+    }
     function lerp(x, y, t2) {
       return (1 - t2) * x + t2 * y;
+    }
+    function damp(x, y, lambda, dt) {
+      return lerp(x, y, 1 - Math.exp(-lambda * dt));
+    }
+    function pingpong(x, length = 1) {
+      return length - Math.abs(euclideanModulo(x, length * 2) - length);
+    }
+    function smoothstep(x, min, max) {
+      if (x <= min) return 0;
+      if (x >= max) return 1;
+      x = (x - min) / (max - min);
+      return x * x * (3 - 2 * x);
+    }
+    function smootherstep(x, min, max) {
+      if (x <= min) return 0;
+      if (x >= max) return 1;
+      x = (x - min) / (max - min);
+      return x * x * x * (x * (x * 6 - 15) + 10);
+    }
+    function randInt(low, high) {
+      return low + Math.floor(Math.random() * (high - low + 1));
+    }
+    function randFloat(low, high) {
+      return low + Math.random() * (high - low);
+    }
+    function randFloatSpread(range) {
+      return range * (0.5 - Math.random());
+    }
+    function seededRandom(s) {
+      if (s !== void 0) _seed = s;
+      let t2 = _seed += 1831565813;
+      t2 = Math.imul(t2 ^ t2 >>> 15, t2 | 1);
+      t2 ^= t2 + Math.imul(t2 ^ t2 >>> 7, t2 | 61);
+      return ((t2 ^ t2 >>> 14) >>> 0) / 4294967296;
+    }
+    function degToRad(degrees) {
+      return degrees * DEG2RAD;
+    }
+    function radToDeg(radians) {
+      return radians * RAD2DEG;
+    }
+    function isPowerOfTwo(value) {
+      return (value & value - 1) === 0 && value !== 0;
+    }
+    function ceilPowerOfTwo(value) {
+      return Math.pow(2, Math.ceil(Math.log(value) / Math.LN2));
+    }
+    function floorPowerOfTwo(value) {
+      return Math.pow(2, Math.floor(Math.log(value) / Math.LN2));
+    }
+    function setQuaternionFromProperEuler(q, a, b, c, order) {
+      const cos = Math.cos;
+      const sin = Math.sin;
+      const c2 = cos(b / 2);
+      const s2 = sin(b / 2);
+      const c13 = cos((a + c) / 2);
+      const s13 = sin((a + c) / 2);
+      const c1_3 = cos((a - c) / 2);
+      const s1_3 = sin((a - c) / 2);
+      const c3_1 = cos((c - a) / 2);
+      const s3_1 = sin((c - a) / 2);
+      switch (order) {
+        case "XYX":
+          q.set(c2 * s13, s2 * c1_3, s2 * s1_3, c2 * c13);
+          break;
+        case "YZY":
+          q.set(s2 * s1_3, c2 * s13, s2 * c1_3, c2 * c13);
+          break;
+        case "ZXZ":
+          q.set(s2 * c1_3, s2 * s1_3, c2 * s13, c2 * c13);
+          break;
+        case "XZX":
+          q.set(c2 * s13, s2 * s3_1, s2 * c3_1, c2 * c13);
+          break;
+        case "YXY":
+          q.set(s2 * c3_1, c2 * s13, s2 * s3_1, c2 * c13);
+          break;
+        case "ZYZ":
+          q.set(s2 * s3_1, s2 * c3_1, c2 * s13, c2 * c13);
+          break;
+        default:
+          console.warn("THREE.MathUtils: .setQuaternionFromProperEuler() encountered an unknown order: " + order);
+      }
     }
     function denormalize(value, array) {
       switch (array.constructor) {
@@ -5599,6 +5693,32 @@ window.__ModuleLoader__.load({
           throw new Error("Invalid component type.");
       }
     }
+    const MathUtils = {
+      DEG2RAD,
+      RAD2DEG,
+      generateUUID,
+      clamp: clamp$1,
+      euclideanModulo,
+      mapLinear,
+      inverseLerp,
+      lerp,
+      damp,
+      pingpong,
+      smoothstep,
+      smootherstep,
+      randInt,
+      randFloat,
+      randFloatSpread,
+      seededRandom,
+      degToRad,
+      radToDeg,
+      isPowerOfTwo,
+      ceilPowerOfTwo,
+      floorPowerOfTwo,
+      setQuaternionFromProperEuler,
+      normalize,
+      denormalize
+    };
     class Vector2 {
       constructor(x = 0, y = 0) {
         Vector2.prototype.isVector2 = true;
@@ -13178,6 +13298,13 @@ window.__ModuleLoader__.load({
         this.type = "Group";
       }
     }
+    class CanvasTexture extends Texture {
+      constructor(canvas, mapping, wrapS, wrapT, magFilter, minFilter, format, type, anisotropy) {
+        super(canvas, mapping, wrapS, wrapT, magFilter, minFilter, format, type, anisotropy);
+        this.isCanvasTexture = true;
+        this.needsUpdate = true;
+      }
+    }
     class DepthTexture extends Texture {
       constructor(width, height, type, mapping, wrapS, wrapT, magFilter, minFilter, anisotropy, format = DepthFormat) {
         if (format !== DepthFormat && format !== DepthStencilFormat) {
@@ -13203,53 +13330,6 @@ window.__ModuleLoader__.load({
         const data = super.toJSON(meta);
         if (this.compareFunction !== null) data.compareFunction = this.compareFunction;
         return data;
-      }
-    }
-    class CircleGeometry extends BufferGeometry {
-      constructor(radius = 1, segments = 32, thetaStart = 0, thetaLength = Math.PI * 2) {
-        super();
-        this.type = "CircleGeometry";
-        this.parameters = {
-          radius,
-          segments,
-          thetaStart,
-          thetaLength
-        };
-        segments = Math.max(3, segments);
-        const indices = [];
-        const vertices = [];
-        const normals = [];
-        const uvs = [];
-        const vertex2 = new Vector3();
-        const uv = new Vector2();
-        vertices.push(0, 0, 0);
-        normals.push(0, 0, 1);
-        uvs.push(0.5, 0.5);
-        for (let s = 0, i = 3; s <= segments; s++, i += 3) {
-          const segment = thetaStart + s / segments * thetaLength;
-          vertex2.x = radius * Math.cos(segment);
-          vertex2.y = radius * Math.sin(segment);
-          vertices.push(vertex2.x, vertex2.y, vertex2.z);
-          normals.push(0, 0, 1);
-          uv.x = (vertices[i] / radius + 1) / 2;
-          uv.y = (vertices[i + 1] / radius + 1) / 2;
-          uvs.push(uv.x, uv.y);
-        }
-        for (let i = 1; i <= segments; i++) {
-          indices.push(i, i + 1, 0);
-        }
-        this.setIndex(indices);
-        this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
-        this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
-        this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-      }
-      copy(source) {
-        super.copy(source);
-        this.parameters = Object.assign({}, source.parameters);
-        return this;
-      }
-      static fromJSON(data) {
-        return new CircleGeometry(data.radius, data.segments, data.thetaStart, data.thetaLength);
       }
     }
     class CylinderGeometry extends BufferGeometry {
@@ -24224,6 +24304,13 @@ void main() {
     };
     class PetModel {
       constructor(palette = {}) {
+        /**
+         * 外层节点：承载呼吸缩放与上下浮动。
+         *
+         * 与 `group` 分层的理由：拖拽旋转作用在 `group`，呼吸缩放作用在 `root`，
+         * 两者互不覆盖。合并成一层时，一边写 scale 一边写 rotation 会互相踩。
+         */
+        __publicField(this, "root", new Group());
         __publicField(this, "group", new Group());
         __publicField(this, "joints", /* @__PURE__ */ new Map());
         __publicField(this, "materials", []);
@@ -24235,7 +24322,10 @@ void main() {
         __publicField(this, "mouth", null);
         /** 当前表情 */
         __publicField(this, "expression", "normal");
+        /** 待机微动开关：动作脚本驱动同一关节时由外层关掉 */
+        __publicField(this, "idleMotion", true);
         this.palette = { ...DEFAULT_PALETTE, ...palette };
+        this.root.add(this.group);
         this.buildBody();
       }
       buildBody() {
@@ -24396,6 +24486,37 @@ void main() {
       getJoint(id) {
         return this.joints.get(id)?.mesh;
       }
+      /** 待机微动开关（动作系统驱动同一关节时由外层关闭）。 */
+      setIdleMotion(on) {
+        this.idleMotion = on;
+      }
+      /** 当前是否允许待机微动。 */
+      get isIdleMotionEnabled() {
+        return this.idleMotion;
+      }
+      /** 重置全部关节到基准姿态。 */
+      resetAll() {
+        this.joints.forEach((_j, id) => this.resetJoint(id));
+      }
+      /**
+       * 测量各关节的包围盒。
+       *
+       * 调几何/接 AI 生成资产时，"动作有没有真的作用到这个关节"靠肉眼很难判断，
+       * 有数字就能直接验证。返回值为世界坐标下的 min/max。
+       */
+      debugBounds() {
+        this.root.updateMatrixWorld(true);
+        const out = {};
+        const box = new Box3();
+        this.joints.forEach((joint, id) => {
+          box.setFromObject(joint.mesh);
+          out[id] = {
+            min: [box.min.x, box.min.y, box.min.z].map((v) => Math.round(v * 1e3) / 1e3),
+            max: [box.max.x, box.max.y, box.max.z].map((v) => Math.round(v * 1e3) / 1e3)
+          };
+        });
+        return out;
+      }
       /** 每帧更新 */
       update(_dt) {
       }
@@ -24403,6 +24524,8 @@ void main() {
         this.materials.forEach((m) => m.dispose());
         this.geoms.forEach((g) => g.dispose());
         this.group.clear();
+        this.root.clear();
+        this.joints.clear();
       }
     }
     const LEVEL_THRESHOLDS = [
@@ -25959,6 +26082,7 @@ void main() {
       setMenuOpen: (o) => set({ menuOpen: o }),
       setTweaks: (t2) => set((st) => ({ tweaks: { ...st.tweaks, ...t2 } }))
     }));
+    const transientTimers = /* @__PURE__ */ new WeakMap();
     const HINT_TO_ACTION = {
       idle_shift: "idle",
       stretch: "jump",
@@ -25966,7 +26090,12 @@ void main() {
       thinking: "thinking"
     };
     class PetScene {
-      constructor() {
+      /**
+       * @param options.transparent 是否让画布真透明（桌面宠物窗用）。
+       *   为 true 时不画渐变背景与地面阴影——这两样东西都会把窗口的透明底糊住，
+       *   桌面窗就变成一块深色方块了。
+       */
+      constructor(options = {}) {
         __publicField(this, "pet");
         __publicField(this, "behavior");
         __publicField(this, "actions");
@@ -25991,9 +26120,14 @@ void main() {
         __publicField(this, "activeBubble", null);
         /** 气泡动作回调：用户点击按钮时把 actionId 交给上层 */
         __publicField(this, "onBubbleActionHandler", null);
+        /** 三点布光的引用，供情绪/夜间模式调节强度 */
+        __publicField(this, "lights", null);
+        /** 接触阴影：随呼吸轻微缩放，让宠物「贴」在地面上 */
+        __publicField(this, "contactShadow", null);
         // 吐图标粒子
         __publicField(this, "thrownIcons", []);
         __publicField(this, "throwTimer", 0);
+        this.options = options;
         this.pet = new PetModel();
         this.behavior = new PetBehavior(this.pet);
         this.actions = new ActionSystem(this.pet);
@@ -26034,15 +26168,23 @@ void main() {
           onLevelUp: (level) => this.logLevelUp(level)
         });
         this.scene = new Scene();
-        this.scene.background = new Color(1053466);
+        this.scene.background = this.options.transparent ? null : makeGradientBackground();
         this.camera = new PerspectiveCamera(45, 1, 0.1, 100);
         this.camera.position.set(0, 1.2, 4);
         this.camera.lookAt(0, 0.8, 0);
-        this.renderer = new WebGLRenderer({ antialias: true });
+        this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
+        if (this.options.transparent) {
+          this.renderer.setClearColor(0, 0);
+        }
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        this.scene.add(this.pet.group);
+        this.renderer.toneMapping = ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.15;
+        this.renderer.outputColorSpace = SRGBColorSpace;
+        this.scene.add(this.pet.root);
         this.addLights();
-        this.addGround();
+        if (!this.options.transparent) {
+          this.addGround();
+        }
         this.actions.playById("idle");
       }
       /** 命令分发：统一处理 action 字符串 */
@@ -26127,7 +26269,7 @@ void main() {
       }
       /** 更换宠物皮肤（多宠物切换） */
       setSkin(colors) {
-        const hex = (c) => Number.parseInt(c.replace("#", ""), 16) || 16739229;
+        const hex = (c) => Number.parseInt(c.replace("#", ""), 16) || 1784427;
         this.pet.setSkin({
           body: hex(colors.body),
           head: hex(colors.head),
@@ -26154,24 +26296,39 @@ void main() {
         };
         this.actions.play(script);
       }
+      /**
+       * 四点布光：整体环境 + 右前主光 + 左后补光 + 背后轮廓光。
+       * 单光源会让球体一侧死黑，看起来像塑料球而不是角色。
+       */
       addLights() {
-        const ambient = new AmbientLight(16777215, 0.6);
-        const key = new DirectionalLight(16777215, 1.2);
-        key.position.set(2, 4, 3);
-        this.scene.add(ambient, key);
+        const ambient = new AmbientLight(15398143, 0.62);
+        const key = new DirectionalLight(16777215, 2);
+        key.position.set(2.6, 4.2, 3.2);
+        const fill = new DirectionalLight(11069183, 0.62);
+        fill.position.set(-3, 1.6, 1.4);
+        const rim = new DirectionalLight(13625599, 1);
+        rim.position.set(-1.2, 2.4, -3.4);
+        this.scene.add(ambient, key, fill, rim);
+        this.lights = { key, fill, rim };
       }
+      /**
+       * 地面：一张径向渐变的接触阴影，比真实阴影贴图便宜且边缘柔和。
+       * 相机是固定的，做真实阴影收益不大，反而会有锯齿。
+       */
       addGround() {
-        const ground = new Mesh(
-          new CircleGeometry(1.6, 32),
-          new MeshStandardMaterial({
-            color: 2304056,
+        const shadow = new Mesh(
+          new PlaneGeometry(2.6, 2.6),
+          new MeshBasicMaterial({
+            map: makeShadowTexture(),
             transparent: true,
-            opacity: 0.4
+            depthWrite: false,
+            opacity: 0.85
           })
         );
-        ground.rotation.x = -Math.PI / 2;
-        ground.position.y = 0;
-        this.scene.add(ground);
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.position.y = 2e-3;
+        this.scene.add(shadow);
+        this.contactShadow = shadow;
       }
       /** 挂载到 DOM 并启动 */
       mount(el) {
@@ -26280,9 +26437,14 @@ void main() {
        */
       showBubble(text, options = {}) {
         if (!this.mountEl) return;
-        if (options.interactive) this.dismissBubble();
+        if (options.interactive) {
+          this.dismissBubble();
+        } else {
+          this.clearTransientBubbles();
+        }
         const bubble = document.createElement("div");
         bubble.className = options.interactive ? "pet-bubble pet-bubble--interactive" : "pet-bubble";
+        bubble.dataset.bubbleKind = options.interactive ? "interactive" : "transient";
         bubble.textContent = text;
         if (options.actions && options.actions.length > 0) {
           const row = document.createElement("div");
@@ -26306,8 +26468,30 @@ void main() {
           this.activeBubble = bubble;
         } else {
           const duration = options.durationMs ?? 4e3;
-          setTimeout(() => bubble.remove(), duration);
+          const timer = setTimeout(() => bubble.remove(), duration);
+          transientTimers.set(bubble, timer);
+          bubble.addEventListener("remove", () => {
+            clearTimeout(timer);
+            transientTimers.delete(bubble);
+          });
         }
+      }
+      /**
+       * 清掉所有瞬时气泡（不动交互气泡）。
+       *
+       * 交互气泡可能正在等用户回应，清掉就等于把审批弄丢了；瞬时气泡只是提示，
+       * 重复出现时应该"替换"而不是"排队"。
+       */
+      clearTransientBubbles() {
+        if (!this.mountEl) return;
+        this.mountEl.querySelectorAll('.pet-bubble[data-bubble-kind="transient"]').forEach((el) => {
+          const timer = transientTimers.get(el);
+          if (timer !== void 0) {
+            clearTimeout(timer);
+            transientTimers.delete(el);
+          }
+          el.remove();
+        });
       }
       /**
        * 关闭当前交互气泡。
@@ -26377,14 +26561,36 @@ void main() {
         this.throwTimer = 0;
         this.actionLog.log("throw_icons", "system", "清空了图标");
       }
+      /**
+       * 按情绪微调光比：困倦时压暗主光、偏冷；兴奋时提亮轮廓光。
+       * 灯光是「氛围」而不是「功能」，所以只在情绪变化时小幅度调整，不做突然切换。
+       */
+      tuneLights() {
+        if (!this.lights) return;
+        const mood = this.behavior.state.mood;
+        const target = mood === "sleepy" ? { key: 1.35, rim: 0.55, fill: 0.4 } : mood === "excited" ? { key: 2.35, rim: 1.25, fill: 0.7 } : { key: 2.1, rim: 0.9, fill: 0.55 };
+        const lerp2 = (current, goal) => current + (goal - current) * 0.05;
+        this.lights.key.intensity = lerp2(this.lights.key.intensity, target.key);
+        this.lights.rim.intensity = lerp2(this.lights.rim.intensity, target.rim);
+        this.lights.fill.intensity = lerp2(this.lights.fill.intensity, target.fill);
+      }
       loop() {
         const dt = this.clock.getDelta();
         this.behavior.update(dt);
         this.actions.update(dt);
+        this.pet.setIdleMotion(!this.actions.playing);
+        if (this.contactShadow) {
+          const k = this.pet.root.position.y;
+          const scale = 1 - k * 3;
+          this.contactShadow.scale.set(scale, scale, 1);
+          const mat = this.contactShadow.material;
+          mat.opacity = MathUtils.clamp(0.85 - k * 6, 0.45, 0.9);
+        }
         this.musicBox.drive(this.pet.group.rotation.y);
         this.musicBox.update(dt);
         this.updateIcons(dt);
         this.pet.update(dt);
+        this.tuneLights();
         usePetStore.getState().setPetState(this.behavior.state);
         this.renderer.render(this.scene, this.camera);
         this.rafId = requestAnimationFrame(() => this.loop());
@@ -26397,6 +26603,7 @@ void main() {
         this.actions.stop();
         this.music.dispose();
         this.pet.dispose();
+        this.scene.remove(this.pet.root);
         this.tts?.dispose();
         this.disposeRenderer();
       }
@@ -26413,6 +26620,58 @@ void main() {
         this.renderer.dispose();
         canvas.remove();
       }
+    }
+    function makeGradientBackground() {
+      const size = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return new Texture();
+      }
+      const gradient = ctx.createRadialGradient(
+        size * 0.5,
+        size * 0.34,
+        size * 0.05,
+        size * 0.5,
+        size * 0.5,
+        size * 0.78
+      );
+      gradient.addColorStop(0, "#2b2440");
+      gradient.addColorStop(0.55, "#1d1a2c");
+      gradient.addColorStop(1, "#12111b");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, size, size);
+      const texture = new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      return texture;
+    }
+    function makeShadowTexture() {
+      const size = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return new Texture();
+      }
+      const gradient = ctx.createRadialGradient(
+        size / 2,
+        size / 2,
+        0,
+        size / 2,
+        size / 2,
+        size / 2
+      );
+      gradient.addColorStop(0, "rgba(10, 8, 20, 0.85)");
+      gradient.addColorStop(0.45, "rgba(10, 8, 20, 0.45)");
+      gradient.addColorStop(1, "rgba(10, 8, 20, 0)");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, size, size);
+      const texture = new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      return texture;
     }
     const BASE$1 = "http://localhost:8080";
     class ApiError extends Error {

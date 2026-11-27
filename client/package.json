@@ -1,7 +1,7 @@
 {
   "name": "hackmagic-pets-client",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
     "test:i18n": "node scripts/check-i18n.mjs"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.12.5",
     "i18next": "^26.3.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

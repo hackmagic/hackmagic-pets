@@ -1,0 +1,74 @@
+# 更新日志
+
+本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
+
+## [0.2.0] - 2026-11-27
+
+首个带版本号的发布。相比 0.0.1 骨架，本次是功能面最大的一次跨越。
+
+### 新增
+
+**AI 生活管家（M0 已验收，M1 部分落地）**
+- 六步引导：开始设置 → 身份 → 用途 → 授权 → 模型 → 收尾，可随时重进
+- 本机档案：身份/学段/用途/方向/兴趣，`Profile::validate()` 校验 + SQLite `profile` 表（`version` 自增）
+- 隐私授权与审计：`ConsentGate` 先过门禁再采集，未授权写 deny 审计；`assistant_purge_all` 返回真实删除计数
+- 密钥存储：`secrets.rs` 走 Windows 凭据管理器，`settings` 拒收密钥类键名
+- Provider 配置：预设 DeepSeek / OpenAI / 智谱 / 百炼 / Moonshot / 硅基流动 / Ollama 七家，默认 `deepseek-flash`
+- 数据采集器：已安装软件、浏览器（历史/书签）、前台使用活动、最近文件四类，均带能力限制码
+- 内置精选目录与推荐：`catalog/seed.json` 24 条 + `catalog/mod.rs` 打分，支持换一批 / 打开 / 不感兴趣
+- 使用报告：日/周/月真实指标 + 三维评分 + 洞察 + 建议 + 同比，`ReportPanel.tsx` 内联 SVG 图表
+
+**桌面宠物**
+- 透明置顶独立窗（无边框、置顶、不占任务栏），支持拖动、滚轮缩放、右键回控制台
+- 控制台侧设置卡：置顶 / 穿透 / 缩放 / 找回
+- 宠物形象重做为鲸鱼娘（社区二创形象，非官方）：渐变长发、鲸鳍耳、鲸尾、蓝白女仆装
+
+**客户端**
+- 气泡支持交互动作，新增 `animation_hint` 映射
+- 待机动画改为多频叠层，消除单频正弦的机械感
+- 新增 `packAdapter` 资产包适配层
+
+**DSH 插件 `dsh-hackmagic-pets`**
+- 右下角浮动宠物窗、拖拽缩放、点击/双击互动、语音命令、音乐联动、动作日志
+- AgentGate bridge 代理路由，宠物可呈现审批引导
+
+### 修复
+
+- **S 级安全**：支付 webhook 改为真实 HMAC-SHA256 验签 + 300s 防重放 + 常量时间比较；未配置密钥返回 503 而非放行
+- **S 级安全**：限流从全站单桶改为真实 IP 分桶 + 可信代理 CIDR，伪造 `X-Forwarded-For` 无法绕过
+- **S 级安全**：授权校验改 repo 优先，`licenses/check` 与 `download` 结论一致；宠物云记忆/数字遗产接入 `PetRepo`
+- 修复 Studio 崩溃（Hook 顺序违规）与交互死代码
+- 修复 ai-service 指标端点 422 并加固语音解析
+- 修复 Tauri 应用图标缺失导致的打包失败
+- 修复桌面宠物 5 个渲染缺陷：缺 label、DPI 混用、`premultipliedAlpha`、WebView 背景、气泡叠加
+
+### 工程
+
+- 客户端建立自动化测试：vitest + @testing-library
+- CI 四作业：server（check/test/clippy）、client（tsc/build）、ai-service（pytest）、e2e（PG 服务 + 全链路）
+- 多语言 13 种 × 185 key，`npm run test:i18n` 校验 missing=0 extra=0
+- 一键启动脚本（Windows / Linux），含环境检查与端口冲突自动切换
+- 清理仓库：移除误入版本库的调试产物（`bat-out.txt`、`server-run.err`、`server/rev-test.json`）与本地临时目录，收紧 `.gitignore`
+
+### 本次发布的验证结果
+
+| 门禁 | 命令 | 结果 |
+|------|------|------|
+| 服务端编译 | `cargo clippy --all-targets -- -D warnings` | 零 error 零 warning |
+| 服务端测试 | `cargo test --all-targets` | 78 passed |
+| 客户端 Tauri 测试 | `cargo test --lib` | 116 passed |
+| 客户端测试 | `npm test` | 199 passed / 15 文件 |
+| 客户端类型检查 | `npx tsc --noEmit` | 0 错误 |
+| 客户端构建 | `npm run build` / `npm run build:plugin` | 成功 |
+| 多语言 | `npm run test:i18n` | 13 语言 × 185 key 全一致 |
+| AI 服务测试 | `pytest tests/` | 38 passed |
+
+### 已知限制
+
+- 真实支付渠道（微信/支付宝/Stripe）未接入，当前返回 `reason:"channel_not_implemented"`，状态诚实
+- PG / Redis / NATS / S3 实现真实但本地默认降级为内存，真库 round-trip 未验证
+- 成长数据仍硬编码；`admin.rs` 统计仍读 HashMap
+- 计划任务落盘系统任务（M2）、记忆/托管代理（M3–M4）未开始
+- 多实例限流因 `Cache` trait 无原子自增接口，单进程准确、多实例仍会互相覆盖
+
+详见 [docs/progress-report.md](docs/progress-report.md) 与 [docs/gap-analysis.md](docs/gap-analysis.md)。
