@@ -11,8 +11,18 @@
   --border: #232838;
   --text: #e6e9f0;
   --muted: #8a91a5;
-  --accent: #ff6b9d;
-  --accent-soft: rgba(255, 111, 157, 0.12);
+  --accent: #ff7fa8;
+  --accent-soft: rgba(255, 127, 168, 0.14);
+  --accent-2: #8fd9ff;
+  --accent-2-soft: rgba(143, 217, 255, 0.14);
+  --ok: #7fd3c0;
+  --warn: #ffc46b;
+  --danger: #ff7a7a;
+  --radius: 14px;
+  --shadow-soft: 0 12px 32px rgba(6, 5, 12, 0.5);
+  --shadow-card: 0 4px 18px rgba(6, 5, 12, 0.4);
+  --surface: #191d28;
+  --surface-2: #1f2431;
 }
 
 body {
@@ -32,6 +42,8 @@ body {
 .app-header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  row-gap: 8px;
   gap: 12px;
   padding: 12px 20px;
   background: var(--panel);
@@ -66,6 +78,27 @@ body {
   flex: 1;
   position: relative;
   cursor: grab;
+  /* 舞台给一圈柔光：宠物背后的光晕，比纯色背景更有纵深 */
+  background:
+    radial-gradient(58% 46% at 50% 42%, rgba(255, 127, 168, 0.1), transparent 70%),
+    radial-gradient(42% 34% at 50% 88%, rgba(143, 217, 255, 0.07), transparent 72%);
+}
+
+/* 舞台底部渐隐，宠物脚下不会有一条硬边 */
+.stage::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 24%;
+  background: linear-gradient(to top, var(--bg), transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.stage canvas {
+  display: block;
+  position: relative;
+  z-index: 0;
 }
 
 .stage:active {
@@ -837,77 +870,7 @@ body {
   color: #6ee7b7;
 }
 
-/* 宠物气泡 */
-.pet-bubble {
-  position: absolute;
-  top: 30px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(0, 0, 0, 0.8);
-  color: #fff;
-  padding: 8px 14px;
-  border-radius: 10px;
-  font-size: 13px;
-  animation: bubbleIn 0.3s ease;
-  pointer-events: none;
-  z-index: 50;
-  white-space: nowrap;
-}
-
-@keyframes bubbleIn {
-  from { opacity: 0; transform: translateX(-50%) translateY(-8px); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-
-/*
- * 交互气泡：用于需要用户决策的场合（AgentGate 的审批信号）。
- *
- * 与闲聊气泡的三点差异，每一点都是必要的：
- *  1. pointer-events: auto —— 否则按钮点不到（闲聊气泡刻意设为 none，不挡操作）
- *  2. white-space: normal —— 策略文案可能换行，nowrap 会溢出被裁掉
- *  3. 不自动消失（由 JS 控制生命周期）—— 用户可能过一会儿才回来看
- */
-.pet-bubble--interactive {
-  pointer-events: auto;
-  white-space: normal;
-  max-width: min(280px, 86vw);
-  line-height: 1.45;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-}
-
-.pet-bubble__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.pet-bubble__btn {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 5px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.pet-bubble__btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.45);
-}
-
-.pet-bubble__btn:focus-visible {
-  outline: 2px solid #ff6b9d;
-  outline-offset: 1px;
-}
-
+/* 宠物气泡：样式抽到 petBubble.css，控制台与桌面宠物窗共用同一份，避免两处漂移 */
 /* Store panel */
 .store-btn {
   background: linear-gradient(135deg, #60a5fa, #818cf8);

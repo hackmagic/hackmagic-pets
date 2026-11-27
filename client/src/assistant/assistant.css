@@ -1,0 +1,822 @@
+/* 生活管家面板。只定义 .assist-* 自己的类，覆盖层复用现有 .pet-overlay / .pet-panel。 */
+
+/* 头部入口按钮：与「创作工厂/商店/宠物」并列，用青色区分。 */
+.cb-btn.assistant-btn {
+  border-color: rgba(120, 200, 255, 0.5);
+  background: rgba(120, 200, 255, 0.14);
+}
+
+.cb-btn.assistant-btn:hover {
+  background: rgba(120, 200, 255, 0.24);
+}
+
+.assist-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 520px;
+  max-height: min(78vh, 640px);
+  padding: 16px 18px;
+  overflow: hidden;
+}
+
+.assist-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.assist-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.assist-step {
+  font-size: 12px;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+.assist-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+
+.assist-body h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.assist-body h4 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.assist-body p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.assist-hint {
+  font-size: 12px;
+  opacity: 0.7;
+  line-height: 1.5;
+}
+
+.assist-warn {
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 196, 0, 0.45);
+  background: rgba(255, 196, 0, 0.1);
+}
+
+.assist-error {
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 90, 90, 0.5);
+  background: rgba(255, 90, 90, 0.12);
+}
+
+.assist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assist-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.assist-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.assist-chip.is-on {
+  border-color: rgba(120, 200, 255, 0.75);
+  background: rgba(120, 200, 255, 0.18);
+}
+
+.assist-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.assist-field > span {
+  opacity: 0.8;
+}
+
+.assist-field input {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.28);
+  color: inherit;
+  font-size: 13px;
+}
+
+.assist-field input:focus {
+  outline: none;
+  border-color: rgba(120, 200, 255, 0.7);
+}
+
+.assist-field em {
+  font-style: normal;
+  font-size: 11px;
+  opacity: 0.55;
+}
+
+.assist-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+}
+
+.assist-check input {
+  margin-top: 2px;
+  accent-color: #6ac7ff;
+}
+
+.assist-check span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assist-check strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.assist-check em {
+  font-style: normal;
+  font-size: 11.5px;
+  line-height: 1.45;
+  opacity: 0.65;
+}
+
+.assist-summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+}
+
+.assist-summary dt {
+  opacity: 0.65;
+}
+
+.assist-summary dd {
+  margin: 0;
+}
+
+.assist-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.assist-spacer {
+  flex: 1;
+}
+
+.assist-foot .cb-btn.primary {
+  border-color: rgba(120, 200, 255, 0.7);
+  background: rgba(120, 200, 255, 0.22);
+}
+
+.assist-foot .cb-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.assist-rec {
+  margin-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 12px;
+}
+
+.assist-rec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.assist-rec-head h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.assist-rec-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.assist-rec-item {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.assist-rec-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.assist-rec-score {
+  font-size: 12px;
+  color: #7fd3c0;
+}
+
+.assist-rec-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.assist-limits {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.assist-badge {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #7fd3c0;
+  border: 1px solid rgba(127, 211, 192, 0.4);
+}
+
+/* ---------------------------------------------------------------- 使用报告 */
+
+.report-panel {
+  width: min(760px, 92vw);
+  max-height: min(86vh, 900px);
+  padding: 20px 22px;
+  gap: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.report-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.report-head > div:first-child {
+  flex: 1;
+}
+
+.report-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.report-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 10px;
+}
+
+.report-tabs__spacer {
+  flex: 1;
+}
+
+.report-tab {
+  padding: 6px 14px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.report-tab:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.report-tab.is-on {
+  color: #12111b;
+  background: linear-gradient(135deg, var(--accent), #ffb3c9);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.report-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+}
+
+.report-empty {
+  padding: 28px 0;
+  text-align: center;
+}
+
+.report-empty p {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.report-period {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.report-period strong {
+  font-size: 15px;
+  letter-spacing: 0.2px;
+}
+
+.report-trend {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ok);
+  background: rgba(127, 211, 192, 0.12);
+}
+
+.report-trend.is-down {
+  color: var(--warn);
+  background: rgba(255, 196, 107, 0.12);
+}
+
+/* 评分环 */
+.report-scores {
+  display: flex;
+  gap: 20px;
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.report-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.report-score svg {
+  width: 78px;
+  height: 78px;
+  transform: rotate(-90deg);
+}
+
+.report-ring__bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 8;
+}
+
+.report-ring__fg {
+  fill: none;
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.5s ease;
+}
+
+.report-ring__fg.is-focus {
+  stroke: #8fd9ff;
+}
+
+.report-ring__fg.is-rhythm {
+  stroke: #ffb3c9;
+}
+
+.report-ring__fg.is-rest {
+  stroke: #7fd3c0;
+}
+
+.report-ring__text {
+  transform: rotate(90deg);
+  transform-origin: 50px 50px;
+  fill: var(--text);
+  font-size: 22px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+/* 数字网格 */
+/* 固定 4 列：8 个指标正好两行，不会出现「最后一行只有一张卡」的尴尬 */
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.report-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.02));
+}
+
+.report-metric__label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.report-metric__value {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+.report-metric__value em {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+/* 卡片 */
+.report-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.report-card h3 {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* 应用排行 */
+.report-apps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.report-apps li {
+  display: grid;
+  grid-template-columns: minmax(88px, 32%) 1fr 46px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.report-apps__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.report-apps__track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.report-apps__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+.report-apps__value {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 图表 */
+.report-chart {
+  width: 100%;
+  height: 104px;
+  display: block;
+}
+
+.report-bar {
+  fill: rgba(143, 217, 255, 0.55);
+}
+
+.report-bar.is-late {
+  fill: rgba(255, 179, 201, 0.75);
+}
+
+.report-axis {
+  fill: var(--muted);
+  font-size: 8px;
+  text-anchor: middle;
+}
+
+.report-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.report-point {
+  fill: var(--accent-2);
+}
+
+/* 结论 */
+.report-insights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-insight {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.report-insight__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex: 0 0 auto;
+  background: var(--muted);
+}
+
+.report-insight.is-good .report-insight__dot {
+  background: var(--ok);
+}
+
+.report-insight.is-warn .report-insight__dot {
+  background: var(--warn);
+}
+
+.report-insight.is-info .report-insight__dot {
+  background: var(--accent-2);
+}
+
+/* 建议 */
+.report-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.report-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.report-suggestion > div {
+  flex: 1;
+}
+
+.report-suggestion p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.report-impact {
+  font-size: 11.5px;
+  color: var(--ok);
+}
+
+/* 限制与操作 */
+.report-limits {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.report-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 历史 */
+.report-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.report-history li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.report-history__item {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.report-history__item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.report-history__kind {
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  background: rgba(143, 217, 255, 0.15);
+  color: var(--accent-2);
+}
+
+.report-history__kind.is-weekly {
+  background: rgba(255, 179, 201, 0.16);
+  color: var(--accent);
+}
+
+.report-history__kind.is-monthly {
+  background: rgba(127, 211, 192, 0.16);
+  color: var(--ok);
+}
+
+.report-history__del {
+  font-size: 11.5px;
+  padding: 4px 9px;
+}
+
+/* 一句话总结：报告最上面那句，决定用户要不要继续往下看 */
+.report-summary {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(143, 217, 255, 0.22);
+  background: linear-gradient(135deg, rgba(143, 217, 255, 0.1), rgba(255, 179, 201, 0.07));
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- 桌面宠物设置 */
+
+.pet-desktop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pet-desktop-card header h3 {
+  margin: 0 0 3px;
+  font-size: 14px;
+}
+
+.pet-desktop-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.pet-desktop-row > div:first-child {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pet-desktop-row strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pet-desktop-row em {
+  font-style: normal;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.cb-btn.is-on {
+  border-color: rgba(127, 211, 192, 0.6);
+  background: rgba(127, 211, 192, 0.18);
+  color: var(--ok);
+}
+
+.pet-desktop-scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pet-desktop-scale input[type="range"] {
+  width: 110px;
+  accent-color: var(--accent);
+}
+
+.pet-desktop-scale span {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 42px;
+  text-align: right;
+}
+
+.pet-desktop-footer {
+  display: flex;
+  gap: 8px;
+}

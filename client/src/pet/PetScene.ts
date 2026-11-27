@@ -13,6 +13,14 @@ import { PetDialogue, type DialogueTrigger } from "./PetDialogue";
 import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
 
+/**
+ * 瞬时气泡的定时器句柄。
+ *
+ * 用 WeakMap 而不是在元素上挂属性：元素被移除后条目可被回收，
+ * 也不会污染 DOM 自定义属性。
+ */
+const transientTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+
 /** 气泡上的一个动作按钮 */
 export interface BubbleAction {
   /** 按钮文案，由调用方提供，原样呈现 */
@@ -67,11 +75,25 @@ export class PetScene {
   /** 气泡动作回调：用户点击按钮时把 actionId 交给上层 */
   private onBubbleActionHandler: ((actionId: string) => void) | null = null;
 
+  /** 三点布光的引用，供情绪/夜间模式调节强度 */
+  private lights: {
+    key: THREE.DirectionalLight;
+    fill: THREE.DirectionalLight;
+    rim: THREE.DirectionalLight;
+  } | null = null;
+  /** 接触阴影：随呼吸轻微缩放，让宠物「贴」在地面上 */
+  private contactShadow: THREE.Mesh | null = null;
+
   // 吐图标粒子
   private thrownIcons: THREE.Mesh[] = [];
   private throwTimer = 0;
 
-  constructor() {
+  /**
+   * @param options.transparent 是否让画布真透明（桌面宠物窗用）。
+   *   为 true 时不画渐变背景与地面阴影——这两样东西都会把窗口的透明底糊住，
+   *   桌面窗就变成一块深色方块了。
+   */
+  constructor(private options: { transparent?: boolean } = {}) {
     this.pet = new PetModel();
     this.behavior = new PetBehavior(this.pet);
     this.actions = new ActionSystem(this.pet);
@@ -120,16 +142,32 @@ export class PetScene {
     });
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x10131a);
+    this.scene.background = this.options.transparent ? null : makeGradientBackground();
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
     this.camera.position.set(0, 1.2, 4);
     this.camera.lookAt(0, 0.8, 0);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    // alpha: true 是透明的前提；桌面窗里还必须清成透明色，
+    // 否则 WebGL 默认的黑色 clear color 会把窗口涂黑。
+    //
+    // premultipliedAlpha 必须保持默认的 true：设成 false 时 WebView2 的合成器
+    // 会把「RGB=0 且 A=0」理解为整块不可见，窗口在桌面上什么都不画
+    // （CDP 截图正常、桌面截图空白，就是这个症状）。
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    if (this.options.transparent) {
+      this.renderer.setClearColor(0x000000, 0);
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.scene.add(this.pet.group);
+    // 卡通质感来自两点：ACES 色调映射压住高光，sRGB 输出让粉色不发灰。
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // root 承载呼吸缩放，group 承载拖拽旋转；场景挂 root 才能让呼吸生效。
+    this.scene.add(this.pet.root);
     this.addLights();
-    this.addGround();
+    if (!this.options.transparent) {
+      this.addGround();
+    }
 
     // 默认待机动作
     this.actions.playById("idle");
@@ -225,7 +263,7 @@ export class PetScene {
 
   /** 更换宠物皮肤（多宠物切换） */
   setSkin(colors: { body: string; head: string; ear: string; tail: string; accent: string }): void {
-    const hex = (c: string) => Number.parseInt(c.replace("#", ""), 16) || 0xff6b9d;
+    const hex = (c: string) => Number.parseInt(c.replace("#", ""), 16) || 0x1b3a6b;
     this.pet.setSkin({
       body: hex(colors.body),
       head: hex(colors.head),
@@ -256,25 +294,47 @@ export class PetScene {
     this.actions.play(script);
   }
 
+  /**
+   * 四点布光：整体环境 + 右前主光 + 左后补光 + 背后轮廓光。
+   * 单光源会让球体一侧死黑，看起来像塑料球而不是角色。
+   */
   private addLights(): void {
-    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
-    const key = new THREE.DirectionalLight(0xffffff, 1.2);
-    key.position.set(2, 4, 3);
-    this.scene.add(ambient, key);
+    // 冷色环境光：深海蓝的发色在暖光下会发灰发紫，必须用中性偏冷的环境光。
+    const ambient = new THREE.AmbientLight(0xeaf4ff, 0.62);
+
+    const key = new THREE.DirectionalLight(0xffffff, 2.0);
+    key.position.set(2.6, 4.2, 3.2);
+
+    // 补光偏青：呼应发尾的浅青蓝，让渐变过渡更自然
+    const fill = new THREE.DirectionalLight(0xa8e6ff, 0.62);
+    fill.position.set(-3, 1.6, 1.4);
+
+    // 轮廓光：从背后打，勾出头顶、鳍耳与裙摆的边，角色才「立」得住
+    const rim = new THREE.DirectionalLight(0xcfe8ff, 1.0);
+    rim.position.set(-1.2, 2.4, -3.4);
+
+    this.scene.add(ambient, key, fill, rim);
+    this.lights = { key, fill, rim };
   }
 
+  /**
+   * 地面：一张径向渐变的接触阴影，比真实阴影贴图便宜且边缘柔和。
+   * 相机是固定的，做真实阴影收益不大，反而会有锯齿。
+   */
   private addGround(): void {
-    const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(1.6, 32),
-      new THREE.MeshStandardMaterial({
-        color: 0x232838,
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 2.6),
+      new THREE.MeshBasicMaterial({
+        map: makeShadowTexture(),
         transparent: true,
-        opacity: 0.4,
+        depthWrite: false,
+        opacity: 0.85,
       }),
     );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = 0;
-    this.scene.add(ground);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.002;
+    this.scene.add(shadow);
+    this.contactShadow = shadow;
   }
 
   /** 挂载到 DOM 并启动 */
@@ -411,12 +471,23 @@ export class PetScene {
   ): void {
     if (!this.mountEl) return;
 
-    // 同一时刻只保留一个交互气泡：审批信号可能连续到达，
-    // 叠两个气泡会让人不知道在回应哪一条，也点不中下面的按钮。
-    if (options.interactive) this.dismissBubble();
+    if (options.interactive) {
+      // 交互气泡（审批）只能有一个：叠两个会让人不知道在回应哪一条。
+      this.dismissBubble();
+    } else {
+      // 瞬时气泡（闲聊/提示）同样只能有一个。
+      //
+      // 原来的实现只对交互气泡去重，瞬时气泡每调用一次就 append 一个，
+      // 连点宠物十下就是十个气泡堆上去——宿主面板的提示区会越撑越大，
+      // 而且每个都有自己的 4 秒定时器，越点越乱。
+      // 这里直接清掉所有非交互气泡，新的紧接着显示，观感上是"换了一句"。
+      this.clearTransientBubbles();
+    }
 
     const bubble = document.createElement("div");
     bubble.className = options.interactive ? "pet-bubble pet-bubble--interactive" : "pet-bubble";
+    // 标记以便区分瞬时/交互，清理时不用靠 class 猜
+    bubble.dataset.bubbleKind = options.interactive ? "interactive" : "transient";
     bubble.textContent = text;
 
     if (options.actions && options.actions.length > 0) {
@@ -444,8 +515,34 @@ export class PetScene {
       this.activeBubble = bubble;
     } else {
       const duration = options.durationMs ?? 4000;
-      setTimeout(() => bubble.remove(), duration);
+      const timer = setTimeout(() => bubble.remove(), duration);
+      // 记下句柄：被下一次提示提前清掉时要取消它，避免堆积无用定时器。
+      transientTimers.set(bubble, timer);
+      bubble.addEventListener("remove", () => {
+        clearTimeout(timer);
+        transientTimers.delete(bubble);
+      });
     }
+  }
+
+  /**
+   * 清掉所有瞬时气泡（不动交互气泡）。
+   *
+   * 交互气泡可能正在等用户回应，清掉就等于把审批弄丢了；瞬时气泡只是提示，
+   * 重复出现时应该"替换"而不是"排队"。
+   */
+  private clearTransientBubbles(): void {
+    if (!this.mountEl) return;
+    this.mountEl
+      .querySelectorAll<HTMLElement>('.pet-bubble[data-bubble-kind="transient"]')
+      .forEach((el) => {
+        const timer = transientTimers.get(el);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          transientTimers.delete(el);
+        }
+        el.remove();
+      });
   }
 
   /**
@@ -528,15 +625,45 @@ export class PetScene {
     this.actionLog.log("throw_icons", "system", "清空了图标");
   }
 
+  /**
+   * 按情绪微调光比：困倦时压暗主光、偏冷；兴奋时提亮轮廓光。
+   * 灯光是「氛围」而不是「功能」，所以只在情绪变化时小幅度调整，不做突然切换。
+   */
+  private tuneLights(): void {
+    if (!this.lights) return;
+    const mood = this.behavior.state.mood;
+    const target =
+      mood === "sleepy"
+        ? { key: 1.35, rim: 0.55, fill: 0.4 }
+        : mood === "excited"
+          ? { key: 2.35, rim: 1.25, fill: 0.7 }
+          : { key: 2.1, rim: 0.9, fill: 0.55 };
+    const lerp = (current: number, goal: number) => current + (goal - current) * 0.05;
+    this.lights.key.intensity = lerp(this.lights.key.intensity, target.key);
+    this.lights.rim.intensity = lerp(this.lights.rim.intensity, target.rim);
+    this.lights.fill.intensity = lerp(this.lights.fill.intensity, target.fill);
+  }
+
   private loop(): void {
     const dt = this.clock.getDelta();
     this.behavior.update(dt);
     this.actions.update(dt);
+    // 动作播放中不再叠加待机微动，否则耳朵/手臂的微动会污染动作姿态
+    this.pet.setIdleMotion(!this.actions.playing);
+    // 阴影随呼吸轻微呼吸：宠物升起时阴影收一点，落下时铺开
+    if (this.contactShadow) {
+      const k = this.pet.root.position.y;
+      const scale = 1 - k * 3;
+      this.contactShadow.scale.set(scale, scale, 1);
+      const mat = this.contactShadow.material as THREE.MeshBasicMaterial;
+      mat.opacity = THREE.MathUtils.clamp(0.85 - k * 6, 0.45, 0.9);
+    }
     // 八音盒联动：宠物旋转角度驱动音乐速率（转得越快音乐越快）
     this.musicBox.drive(this.pet.group.rotation.y);
     this.musicBox.update(dt);
     this.updateIcons(dt);
     this.pet.update(dt);
+    this.tuneLights();
     // 同步 store
     usePetStore.getState().setPetState(this.behavior.state);
     this.renderer.render(this.scene, this.camera);
@@ -553,6 +680,7 @@ export class PetScene {
     this.actions.stop();
     this.music.dispose();
     this.pet.dispose();
+    this.scene.remove(this.pet.root);
     this.tts?.dispose();
     this.disposeRenderer();
   }
@@ -570,4 +698,71 @@ export class PetScene {
     this.renderer.dispose();
     canvas.remove();
   }
+}
+
+/**
+ * 场景背景：上浅下深的冷暖渐变。
+ *
+ * 用 canvas 画纹理而不是 CSS：WebGL 画布会盖住 CSS 背景，
+ * 而且插件浮窗里画布是透明叠在宿主页面上的，渐变必须画在 canvas 里。
+ * @returns 背景纹理
+ */
+function makeGradientBackground(): THREE.Texture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return new THREE.Texture();
+  }
+  const gradient = ctx.createRadialGradient(
+    size * 0.5,
+    size * 0.34,
+    size * 0.05,
+    size * 0.5,
+    size * 0.5,
+    size * 0.78,
+  );
+  gradient.addColorStop(0, "#2b2440");
+  gradient.addColorStop(0.55, "#1d1a2c");
+  gradient.addColorStop(1, "#12111b");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
+ * 接触阴影贴图：中心深、边缘透明的径向渐变。
+ * @returns 阴影纹理
+ */
+function makeShadowTexture(): THREE.Texture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return new THREE.Texture();
+  }
+  const gradient = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    0,
+    size / 2,
+    size / 2,
+    size / 2,
+  );
+  gradient.addColorStop(0, "rgba(10, 8, 20, 0.85)");
+  gradient.addColorStop(0.45, "rgba(10, 8, 20, 0.45)");
+  gradient.addColorStop(1, "rgba(10, 8, 20, 0)");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }

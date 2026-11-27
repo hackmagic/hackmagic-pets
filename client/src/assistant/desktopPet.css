@@ -1,0 +1,126 @@
+/**
+ * 桌面宠物窗的透明样式。
+ *
+ * 关键：html / body / #root 全部透明，否则 WebView 默认白底会糊住整块桌面。
+ * 这些规则只作用于 `window=pet` 分支——该分支单独引入本文件，不加载 styles.css。
+ */
+
+.desktop-pet {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  user-select: none;
+  cursor: grab;
+  overflow: hidden;
+}
+
+.desktop-pet:active {
+  cursor: grabbing;
+}
+
+.desktop-pet__stage {
+  width: 100%;
+  height: 100%;
+}
+
+.desktop-pet__stage canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  background: transparent;
+}
+
+.desktop-pet__loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.desktop-pet__error {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(40, 12, 20, 0.9);
+  color: #ffb3c9;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.desktop-pet__hint {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(20, 17, 32, 0.86);
+  color: #e6e9f0;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* 桌面窗的气泡：位置与配色跟控制台一致，但指针事件要能穿透到气泡按钮 */
+.desktop-pet .pet-bubble {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(20, 17, 32, 0.9);
+  color: #e6e9f0;
+  padding: 8px 13px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 22px rgba(4, 3, 10, 0.5);
+  font-size: 12.5px;
+  line-height: 1.5;
+  /* 窗只有 300 宽，气泡占 78% 才不会把宠物挤到下半屏 */
+  max-width: 78%;
+  z-index: 20;
+  pointer-events: none;
+  white-space: normal;
+  word-break: break-word;
+  text-align: center;
+}
+
+.desktop-pet .pet-bubble--interactive,
+.desktop-pet .pet-bubble__actions,
+.desktop-pet .pet-bubble__btn {
+  pointer-events: auto;
+}
+
+.desktop-pet .pet-bubble__actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.desktop-pet .pet-bubble__btn {
+  flex: 1;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+/* 精灵图画布：铺满容器，保持透明底 */
+.desktop-pet__sprite {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  background: transparent;
+  pointer-events: none;
+}

@@ -17,13 +17,29 @@
         style-src 'self' 'unsafe-inline';
         img-src 'self' data: blob:;
         media-src 'self' blob: data:;
-        connect-src 'self' ws://localhost:1420 http://localhost:8080 http://localhost:8001 https://api.hackmagic.example.com;
+        connect-src 'self' data: blob: ws://localhost:1420 http://localhost:8080 http://localhost:8001 https://api.hackmagic.example.com;
         font-src 'self' data:;
         object-src 'none';
         base-uri 'self';
         frame-ancestors 'none';
       "
     />
+    <style>
+      /* 透明宠物窗：三处都必须透明，否则 WebView 默认白底会糊住桌面。
+         用内联样式而不是外部 CSS，是为了在模块加载前就把底色压掉，
+         否则会闪一下白。控制台窗由 styles.css 覆盖回深色背景。 */
+      html.is-pet-window,
+      html.is-pet-window body,
+      html.is-pet-window #root {
+        background: transparent !important;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+      }
+      html.is-pet-window body {
+        user-select: none;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

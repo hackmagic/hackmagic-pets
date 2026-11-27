@@ -46,6 +46,69 @@ describe("PetScene 气泡", () => {
     vi.useRealTimers();
   });
 
+  it("连点宠物只保留一个瞬时气泡（不会越叠越多）", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const scene = makeScene(host);
+
+    // 模拟用户狂点宠物：每点一次 say() 就冒一句
+    for (let i = 0; i < 12; i += 1) {
+      scene.showBubble(`第 ${i} 句`);
+      vi.advanceTimersByTime(80);
+    }
+
+    // 关键：气泡数量恒为 1，不是 12
+    expect(host.querySelectorAll(".pet-bubble")).toHaveLength(1);
+    // 且显示的是最后一句
+    expect(host.querySelector(".pet-bubble")?.textContent).toBe("第 11 句");
+
+    vi.advanceTimersByTime(5000);
+    expect(host.querySelectorAll(".pet-bubble")).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("新提示替换旧提示时会取消旧的定时器", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const scene = makeScene(host);
+
+    scene.showBubble("第一句", { durationMs: 1000 });
+    vi.advanceTimersByTime(600);
+    scene.showBubble("第二句", { durationMs: 1000 });
+
+    // 第一句本应在 t=1000 消失：如果旧定时器没取消，它会把……（旧节点，无害）
+    // 但更重要的是第二句必须还能活到自己的 1000ms
+    vi.advanceTimersByTime(600); // t=1200，第一句的期限已过
+    expect(host.querySelectorAll(".pet-bubble")).toHaveLength(1);
+    expect(host.querySelector(".pet-bubble")?.textContent).toBe("第二句");
+
+    vi.advanceTimersByTime(500); // t=1700，第二句也过期
+    expect(host.querySelectorAll(".pet-bubble")).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("瞬时提示不会清掉正在等待回应的交互气泡", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const scene = makeScene(host);
+
+    scene.showBubble("要进入专注吗？", { interactive: true });
+    // 期间来了一条普通提示
+    scene.showBubble("今天已经专注 3 小时");
+
+    const bubbles = host.querySelectorAll(".pet-bubble");
+    expect(bubbles).toHaveLength(2);
+    // 交互气泡必须还在
+    expect(host.querySelector(".pet-bubble--interactive")).not.toBeNull();
+    // 交互气泡不能因为瞬时气泡的定时器被清掉
+    vi.advanceTimersByTime(60_000);
+    expect(host.querySelector(".pet-bubble--interactive")).not.toBeNull();
+    vi.useRealTimers();
+  });
+
   it("交互气泡不自动消失", () => {
     vi.useFakeTimers();
     const host = document.createElement("div");

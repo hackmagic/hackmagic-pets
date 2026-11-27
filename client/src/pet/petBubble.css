@@ -1,0 +1,108 @@
+/**
+ * 宠物气泡样式（两个入口共用）。
+ *
+ * 抽出来的原因：控制台加载 `styles.css`，桌面宠物窗只加载自己的样式表。
+ * 气泡是 PetScene 内部创建的 DOM，两边都得有样式，否则桌面窗里的气泡会变成
+ * 裸文本堆在左上角。这里只放气泡相关规则，不引入任何页面布局。
+ */
+
+.pet-bubble {
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(20, 17, 32, 0.88);
+  backdrop-filter: blur(10px);
+  color: #e6e9f0;
+  padding: 9px 15px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 24px rgba(4, 3, 10, 0.55);
+  font-size: 13px;
+  line-height: 1.5;
+  animation: bubbleIn 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  pointer-events: none;
+  z-index: 50;
+  /* 窄窗（桌面宠物窗 300px）里 nowrap 会把气泡拉成一条横贯的横幅，
+     视觉上像"越变越宽"。统一改成可换行 + 限制宽度。 */
+  white-space: normal;
+  word-break: break-word;
+  max-width: min(260px, 86vw);
+  text-align: center;
+}
+
+.pet-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: inherit;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  transform: rotate(45deg);
+  border-radius: 0 0 3px 0;
+}
+
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+/*
+ * 交互气泡：用于需要用户决策的场合。
+ * pointer-events: auto 否则按钮点不到；不自动消失（生命周期由 JS 控制）。
+ */
+.pet-bubble--interactive {
+  pointer-events: auto;
+  white-space: normal;
+  max-width: min(300px, 86vw);
+  line-height: 1.55;
+  padding: 12px 14px;
+  border: 1px solid rgba(143, 217, 255, 0.3);
+  box-shadow: 0 12px 32px rgba(6, 5, 12, 0.5);
+}
+
+.pet-bubble__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pet-bubble__btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.pet-bubble__btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.pet-bubble__btn:active {
+  transform: scale(0.97);
+}
+
+.pet-bubble__btn:focus-visible {
+  outline: 2px solid #ff7fa8;
+  outline-offset: 1px;
+}

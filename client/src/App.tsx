@@ -21,11 +21,18 @@ import { PetSelector } from "./ui/PetSelector";
 import { LogPanel } from "./ui/LogPanel";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { buildEffects, type MusicFx } from "./ui/MusicFxPanel";
+import AssistantPanel from "./assistant/AssistantPanel";
+import ReportPanel from "./assistant/ReportPanel";
+import DesktopPetSettings from "./assistant/DesktopPetSettings";
+import { useAssistantStore } from "./assistant/assistantStore";
+import { CONSENT_ACTION_ID, PetNudgeGate, bubbleFor } from "./assistant/petBridge";
+import { tAssistant } from "./assistant/i18n";
 import type { PetActionLog } from "./system/PetActionLog";
 import type { AppConfig } from "./system/ConfigSystem";
 import { CloudSync } from "./system/CloudSync";
 import type { GeneratedAction } from "./studio/StudioActionGen";
 import { Lang } from "./i18n/LanguageAdapter";
+import { actionsFromPack, skinFromPack, type PackPetAssets } from "./pet/packAdapter";
 
 /** 语音状态 → i18n key 后缀（idle 不展示） */
 const VOICE_STATUS_KEYS: Record<Exclude<VoiceStatus, "idle">, string> = {
@@ -42,6 +49,7 @@ export default function App() {
   const searchRef = useRef<LocalSearch>(new LocalSearch());
   const securityRef = useRef<SecurityMonitor>(new SecurityMonitor());
   const configRef = useRef<ConfigSystem>(new ConfigSystem(true));
+  const nudgeGateRef = useRef(new PetNudgeGate());
   const [, force] = useState(0);
   const lang = usePetStore((s) => s.lang);
   const bindMode = usePetStore((s) => s.bindMode);
@@ -51,6 +59,12 @@ export default function App() {
   const [voiceMsg, setVoiceMsg] = useState("");
   const voiceMsgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [actionLog, setActionLog] = useState<PetActionLog | null>(null);
+  const [desktopOpen, setDesktopOpen] = useState(false);
+  // 必须用 hook 订阅：之前写成 `usePetCollection.getState().open`，
+  // 那是在 render 里读一次快照，store 变了组件不会重渲染，
+  // 于是「关闭」按钮点了没反应、面板一直挂着。
+  const petPickerOpen = usePetCollection((s) => s.open);
+  const setPetPickerOpen = usePetCollection((s) => s.setOpen);
   const cloudSyncRef = useRef<CloudSync>(new CloudSync());
 
   useEffect(() => {
@@ -60,6 +74,14 @@ export default function App() {
     if (mountRef.current) {
       scene.mount(mountRef.current);
     }
+    // 管家气泡里的按钮：这里只处理「去授权」，其余气泡都是纯提示。
+    scene.onBubbleAction((actionId) => {
+      if (actionId === CONSENT_ACTION_ID) {
+        useAssistantStore.getState().openPanel("consent");
+      }
+    });
+    // 读一次档案与授权；浏览器环境里 refresh 内部会直接返回。
+    void useAssistantStore.getState().refresh();
     const adapter = langAdapterRef.current;
     adapter.subscribe((l) => usePetStore.getState().setLang(l));
     // 初始化语言：优先已保存，否则浏览器检测
@@ -97,6 +119,22 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 授权提醒：已有档案但一个来源都没授权时，让宠物提一次（勿扰模式下不打扰）。
+  useEffect(() => {
+    const unsubscribe = useAssistantStore.subscribe((state) => {
+      if (!state.ready || !state.profile || state.consents.length > 0) return;
+      const quiet = usePetStore.getState().quietMode;
+      if (!nudgeGateRef.current.tryShow("consent_needed", { quietMode: quiet })) return;
+      const spec = bubbleFor({ kind: "consent_needed" }, lang);
+      sceneRef.current?.showBubble(spec.text, {
+        interactive: spec.interactive,
+        actions: spec.actions,
+        durationMs: spec.durationMs,
+      });
+    });
+    return unsubscribe;
+  }, [lang]);
 
   // 标准 react-i18next：语言切换自动触发重渲染
   const { t: i18nT } = useTranslation();
@@ -243,20 +281,26 @@ export default function App() {
       );
     }
 
-    // 应用商店皮肤（skins 结构：{ kind, name, colors: [c1, c2, ...] }）
-    const skins = (manifest.skins as
-      | { kind?: string; name?: string; colors?: string[] }[]
-      | undefined) ?? [];
-    const skin = skins[0];
-    if (skin?.colors?.length) {
-      const [c0 = "#ff6b9d", c1 = "#ff8fb3", c2 = "#ff4d79", c3 = "#ff4d79"] = skin.colors;
-      sceneRef.current?.setSkin({
-        body: c0,
-        head: c1,
-        ear: c2,
-        tail: c3,
-        accent: "#1a1a2e",
-      });
+    // 应用商店皮肤。
+    //
+    // 原来这里直接解构 colors 数组给了默认值，问题在于：资产包字段缺失时
+    // 会静默用默认色，用户看到的是"皮肤没生效"而不是"这个包没带颜色"。
+    // 交给 `skinFromPack` 统一校验，并保留 `partial` 以便界面提示。
+    const assets = manifest as unknown as PackPetAssets;
+    const { skin, partial } = skinFromPack(assets);
+    if (!partial) {
+      sceneRef.current?.setSkin(skin);
+    }
+
+    // AI 生成的动作：同一份资产包里可能带关节关键帧，一并接上。
+    // 没有就继续用内置预设动作，不会播空帧。
+    const packActions = actionsFromPack(assets);
+    if (packActions.length > 0) {
+      const first = packActions[0];
+      sceneRef.current?.playGenerated(
+        first.frames.map((poses) => (poses as never[])),
+        first.name,
+      );
     }
   };
 
@@ -280,6 +324,24 @@ export default function App() {
         </button>
         <button className="cb-btn pet-btn" onClick={openPets}>
           🐾 {t("nav.pets")}
+        </button>
+        <button
+          className="cb-btn assistant-btn"
+          onClick={() => useAssistantStore.getState().openPanel()}
+        >
+          🧭 {tAssistant(lang, "nav.assistant")}
+        </button>
+        <button
+          className="cb-btn report-btn"
+          onClick={() => useAssistantStore.getState().openReport()}
+        >
+          📊 {tAssistant(lang, "nav.report")}
+        </button>
+        <button
+          className="cb-btn desktop-btn"
+          onClick={() => setDesktopOpen(true)}
+        >
+          🖥 {tAssistant(lang, "nav.desktop")}
         </button>
         {isAdmin && (
           <button className="cb-btn admin-btn" onClick={openAdmin}>
@@ -309,6 +371,30 @@ export default function App() {
         config={configRef.current}
       />
       <SettingsPanel config={configRef.current} onApply={handleApplySettings} />
+      <AssistantPanel />
+      <ReportPanel />
+      {desktopOpen && (
+        <div className="pet-overlay" onClick={() => setDesktopOpen(false)} role="presentation">
+          <div
+            className="pet-panel assist-panel"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={tAssistant(lang, "desktop.title")}
+          >
+            <header className="assist-head">
+              <h2>{tAssistant(lang, "desktop.title")}</h2>
+              <span className="assist-spacer" />
+              <button className="cb-btn" onClick={() => setDesktopOpen(false)}>
+                ×
+              </button>
+            </header>
+            <div className="assist-body">
+              <DesktopPetSettings showTitle={false} />
+            </div>
+          </div>
+        </div>
+      )}
       <StudioPanel onPlayAction={handlePlayGenerated} />
       <StorePanel onLoadPack={handleLoadPack} />
       <AdminPanel />
@@ -316,14 +402,14 @@ export default function App() {
       {actionLog && (
         <LogPanel log={actionLog} onSetLogDir={(dir) => actionLog.setLogDir(dir)} />
       )}
-      {usePetCollection.getState().open && (
-        <div className="pet-overlay" onClick={() => usePetCollection.getState().setOpen(false)}>
+      {petPickerOpen && (
+        <div className="pet-overlay" onClick={() => setPetPickerOpen(false)}>
           <div className="pet-panel" onClick={(e) => e.stopPropagation()}>
             <PetSelector onSelectSkin={handleSelectSkin} />
             <button
               className="cb-btn sec-btn"
               style={{ marginTop: 12, alignSelf: "center" }}
-              onClick={() => usePetCollection.getState().setOpen(false)}
+              onClick={() => setPetPickerOpen(false)}
             >
               关闭
             </button>

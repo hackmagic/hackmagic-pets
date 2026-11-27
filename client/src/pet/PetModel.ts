@@ -43,6 +43,13 @@ const DEFAULT_PALETTE: PetPalette = {
  * 支持颜色自定义，接口与 AI 生成的 .glb 模型保持一致（可替换）。
  */
 export class PetModel {
+  /**
+   * 外层节点：承载呼吸缩放与上下浮动。
+   *
+   * 与 `group` 分层的理由：拖拽旋转作用在 `group`，呼吸缩放作用在 `root`，
+   * 两者互不覆盖。合并成一层时，一边写 scale 一边写 rotation 会互相踩。
+   */
+  readonly root = new THREE.Group();
   group = new THREE.Group();
   private joints = new Map<JointId, Joint>();
   private materials: THREE.Material[] = [];
@@ -56,8 +63,12 @@ export class PetModel {
   /** 当前表情 */
   private expression: Expression = "normal";
 
+  /** 待机微动开关：动作脚本驱动同一关节时由外层关掉 */
+  private idleMotion = true;
+
   constructor(palette: Partial<PetPalette> = {}) {
     this.palette = { ...DEFAULT_PALETTE, ...palette };
+    this.root.add(this.group);
     this.buildBody();
   }
 
@@ -257,6 +268,41 @@ export class PetModel {
     return this.joints.get(id)?.mesh;
   }
 
+  /** 待机微动开关（动作系统驱动同一关节时由外层关闭）。 */
+  setIdleMotion(on: boolean): void {
+    this.idleMotion = on;
+  }
+
+  /** 当前是否允许待机微动。 */
+  get isIdleMotionEnabled(): boolean {
+    return this.idleMotion;
+  }
+
+  /** 重置全部关节到基准姿态。 */
+  resetAll(): void {
+    this.joints.forEach((_j, id) => this.resetJoint(id));
+  }
+
+  /**
+   * 测量各关节的包围盒。
+   *
+   * 调几何/接 AI 生成资产时，"动作有没有真的作用到这个关节"靠肉眼很难判断，
+   * 有数字就能直接验证。返回值为世界坐标下的 min/max。
+   */
+  debugBounds(): Record<string, { min: number[]; max: number[] }> {
+    this.root.updateMatrixWorld(true);
+    const out: Record<string, { min: number[]; max: number[] }> = {};
+    const box = new THREE.Box3();
+    this.joints.forEach((joint, id) => {
+      box.setFromObject(joint.mesh);
+      out[id] = {
+        min: [box.min.x, box.min.y, box.min.z].map((v) => Math.round(v * 1000) / 1000),
+        max: [box.max.x, box.max.y, box.max.z].map((v) => Math.round(v * 1000) / 1000),
+      };
+    });
+    return out;
+  }
+
   /** 每帧更新 */
   update(_dt: number): void {
     // 动画由动作/行为系统驱动
@@ -266,5 +312,7 @@ export class PetModel {
     this.materials.forEach((m) => m.dispose());
     this.geoms.forEach((g) => g.dispose());
     this.group.clear();
+    this.root.clear();
+    this.joints.clear();
   }
 }
