@@ -1,0 +1,104 @@
+{
+  "timestamp": "2026-11-22T18:57:11+08:00",
+  "host": "Windows（真机，Tauri dev + WebView2 CDP）",
+  "profile": {
+    "role": "student",
+    "stage": "college",
+    "purposes": [
+      "study"
+    ],
+    "mode": "balanced"
+  },
+  "catalog": {
+    "version": "2026.11.1",
+    "updated_at": "2026-11-20T00:00:00Z",
+    "count": 24,
+    "source": "builtin"
+  },
+  "recommend": {
+    "request": {
+      "limit": 6
+    },
+    "response": {
+      "catalog_version": "2026.11.1",
+      "generated_at": "2026-11-22T10:57:11.7996417Z",
+      "limitations": [
+        "install_state_unknown",
+        "bookmark_state_unknown"
+      ],
+      "items": [
+        {
+          "catalog_id": "res.figma-learn",
+          "kind": "resource",
+          "title": "Figma 官方学习中心",
+          "score": 0.825,
+          "reason": "适合学生，网页版，免费"
+        },
+        {
+          "catalog_id": "res.mdn",
+          "kind": "resource",
+          "title": "MDN Web 开发文档",
+          "score": 0.825,
+          "reason": "适合学生，网页版，免费"
+        },
+        {
+          "catalog_id": "sw.anki",
+          "kind": "software",
+          "title": "Anki",
+          "score": 0.825,
+          "reason": "适合学生，桌面端，免费"
+        },
+        {
+          "catalog_id": "sw.deepl",
+          "kind": "software",
+          "title": "DeepL",
+          "score": 0.825,
+          "reason": "适合学生，桌面端，基础免费"
+        },
+        {
+          "catalog_id": "tpl.weekly-review",
+          "kind": "template",
+          "title": "每周复盘模板（Markdown）",
+          "score": 0.825,
+          "reason": "适合学生，网页版，免费"
+        },
+        {
+          "catalog_id": "tpl.job-hunt",
+          "kind": "template",
+          "title": "求职进度跟踪表（Excel）",
+          "score": 0.575,
+          "reason": "适合学生，网页版，免费"
+        }
+      ]
+    }
+  },
+  "dismiss_flow": {
+    "dismissed_ids": [
+      "course.cs50",
+      "course.ielts-writing"
+    ],
+    "after_first_dismiss": {
+      "count": 6,
+      "titles": [
+        "Figma 官方学习中心",
+        "MDN Web 开发文档",
+        "Anki",
+        "DeepL",
+        "每周复盘模板（Markdown）",
+        "求职进度跟踪表（Excel）"
+      ]
+    },
+    "note": "点「不感兴趣」后该条目从列表移除，并立即补一条；关闭面板再打开仍不再出现（写库持久化）。"
+  },
+  "screenshot": "docs/evidence/2026-11-22-assistant-recommend.png",
+  "checks": {
+    "all_urls_https": true,
+    "no_model_generated_entries": true,
+    "kind_mix_present": [
+      "resource",
+      "software",
+      "template"
+    ],
+    "score_ties_breakglass": "同分按 id 排序，另加每类上限 2 条，避免单一类别占满"
+  }
+}

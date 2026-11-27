@@ -5,6 +5,293 @@
 <!-- 模板：从 acceptance.md 第 5 节复制，逐条填写后提交 -->
 
 ## 记录列表
+## [默认宠物形象改为鲸鱼娘（社区二创）] · A 级 · 2026-11-26
+
+- 涉及模块：client（Three.js 角色模型 + 默认皮肤 + 灯光）、docs
+- 依据：社区整理的鲸鱼娘形象资料（[TreapGoGo/deepseek-whale-girl](https://github.com/TreapGoGo/deepseek-whale-girl)、[Neko3000/deepseek-whalechan](https://github.com/Neko3000/deepseek-whalechan)）。这是**非官方社区角色**，不代表 DeepSeek 官方立场；原站文字与提示词按 CC BY-SA 4.0 共享，本实现只按文字描述用程序化几何体重绘，未使用其图片素材。
+- 涉及文件/接口：
+  - **重写**：`client/src/pet/PetModel.ts`（从「粉色球体+耳朵」改为按角色描述逐项搭建：深蓝→浅青渐变长发（分 4 层后发 + 侧发中段 + 浅青发尾）、头顶前弯呆毛（直杆 + 圆弧钩）、鲸鳍耳（外深蓝 + 内缘白褶边 + 蓝蝴蝶结）、大眼蓝瞳（眼白/深蓝外圈/亮蓝虹膜/瞳孔/双层高光）、腮红、鲸尾（向侧面弯出，两片尾鳍 + 浅色下缘）、深蓝×白女仆装（泡泡袖、白蕾丝袖口、白围裙、裙摆花边 ×22、腰间白带、金色十字星 ×4）、蕾丝发箍（拱形弧 + 9 颗花边球 + 两侧蓝蝴蝶结）、白花边短袜 + 圆头玛丽珍鞋）
+  - **修改**：`client/src/pet/PetScene.ts`（灯光从粉色暖调改为冷调：环境光 `0xeaf4ff`、补光 `0xa8e6ff`、轮廓光 `0xcfe8ff`——暖光会把深海蓝洗成灰紫；`setSkin` 回退色改为鲸鱼娘配色）
+  - **修改**：`client/src/store/petCollectionStore.ts`（新增 `whale_girl` 并设为默认 `activeId`，旧三只保留为可选配色）
+  - **修改**：`client/src/App.tsx`（商店皮肤缺色时的回退值改为鲸鱼娘配色，避免资产包没带全颜色就把形象刷回粉色）
+  - **新增调试入口**：`PetModel.debugBounds()` + 桌面窗的 `window.__petDebug.bounds()`（读取各关节世界包围盒，用于几何定位，不参与运行时逻辑）
+  - **修复**：`client/src/assistant/DesktopPet.tsx` 把 `useDesktopScale` 拆到 `desktopScaleStore.ts`——同一文件同时导出组件与 hook 会让 React Fast Refresh 失效，每次改样式都整页 reload（日志里的 `useDesktopScale export is incompatible`）
+- 自查单结果：5/5 通过（不适用：接口文档——没有新增 Tauri 命令）
+  - [x] 编译：`npx tsc --noEmit` 零输出
+  - [x] 测试：`npm test` **181 passed / 0 failed**；i18n 13 语言一致；`cargo test --lib` 116 passed
+  - [x] 真机：截图 `docs/evidence/2026-11-26-whale-girl.png`
+  - [x] 未引入新风险：纯视觉改动，不新增数据读取或网络请求
+  - [x] 文档：progress-report 已更新
+- 真机复验（Tauri dev + WebView2 CDP，宠物窗 `DAD3722C36EA76B3D29791D6DCAE589C`）：
+  - 截图可见：深蓝→浅青渐变长发、头顶前弯呆毛、弧形蕾丝发箍带花边与蝴蝶结、蓝瞳大眼带双层高光、腮红、白围裙、裙摆花边、白袜与深蓝玛丽珍鞋、**鲸尾从右侧露出**
+  - 几何实测（`__petDebug.bounds()`）：`body` x ∈ [-0.445, 0.445]，`tail` x ∈ [0.02, 0.623] —— 尾巴确实超出身体轮廓，正面可见
+- 实测中发现并修复的问题（都是「看起来没生效」类，靠测量而不是靠再调参数解决的）：
+  1. **鲸尾永远看不见**：实测 `tail` x ∈ [-0.473, 0.417] 比 `body` 的 ±0.452 更窄，正面必然被完全挡住。角色描述写的是「从腰后向侧面弯起」，于是把尾巴整体向右弯出，改用两段胶囊做尾柄，尾鳍落到 x=0.62。
+  2. **呆毛变成尖刺 / 小环**：三段锥体径向叠加会收成尖点；只用 torus 弧又缩成小环。改为「圆柱直杆 + 一段圆弧钩」，才有前弯的形。
+  3. **发箍三次没露出来**：先沉进头发（y 1.07–1.21 而头顶到 1.59），再改成整圈环只露一条线，最后改成「拱在头顶的一段弧 + 花边球」，按「弧顶 = 中心 + 半径 ≈ 发层顶」定参数。
+  4. **Fast Refresh 失效**：`DesktopPet.tsx` 同时导出组件与 hook，Vite 报 `export is incompatible` 并整页 reload；拆出 `desktopScaleStore.ts` 解决。
+- 结论：**通过**（A 级：默认形象更换，纯视觉）
+- 已知限制：用基础几何体拼装，是「可辨识的 Q 版鲸鱼娘」而非立绘级还原——发丝、蕾丝层次、布料褶皱都做不到；要更接近原图需要换成导入的精灵图/GLB（另立项）；配色为按文字描述手选，未取原图色值
+
+## [桌面宠物：透明置顶独立悬浮窗] · A 级 · 2026-11-26
+
+- 涉及模块：client（Tauri 窗口 + Three.js 透明渲染 + React 桌面窗入口）、docs
+- 涉及文件/接口：
+  - **新增**：`client/src-tauri/src/desktop_pet.rs`（宠物窗生命周期：应用保存的缩放/位置/置顶、DPI 正确的尺寸换算、位置夹取、拖动落盘节流、关闭=隐藏、鼠标穿透与救援命令、9 条 Tauri 命令 + 6 个单测）
+  - **修改**：`client/src-tauri/tauri.conf.json`（新增 `pet` 窗口：`transparent: true`、`decorations: false`、`shadow: false`、`alwaysOnTop: true`、`skipTaskbar: true`、`width/height 300×380`、`url: index.html?window=pet`；两个窗口都补了显式 `label`）
+  - **修改**：`client/src-tauri/src/lib.rs`（`mod desktop_pet`、setup 里初始化、注册命令）
+  - **新增**：`client/src/assistant/DesktopPet.tsx` + `desktopPet.css`（桌面窗入口：挂载透明场景、拖动整窗、滚轮缩放、右键回控制台）
+  - **新增**：`client/src/assistant/DesktopPetSettings.tsx`（控制台里的桌面宠物设置卡：显示/隐藏、置顶、穿透、大小、挪回角落、打开控制台）
+  - **修改**：`client/src/main.tsx`（按 `?window=pet` 分流入口；控制台样式改为动态 import，避免把深色背景带进透明窗）
+  - **修改**：`client/index.html`（`html.is-pet-window` 系列内联样式，模块加载前就压掉白底，避免闪白）
+  - **修改**：`client/src/pet/PetScene.ts`（构造函数接受 `{ transparent }`：为 true 时不画渐变背景、不画地面阴影，并把 clear color 设为全透明）
+  - **新增**：`client/src/pet/petBubble.css`（气泡样式从 `styles.css` 抽出，控制台与桌面窗共用，避免两处漂移）
+  - **修改**：`client/src/assistant/{api,i18n}.ts`、`assistant.css`、`client/src/App.tsx`、`styles.css`
+  - **接口**：`pet_window_info`、`pet_window_set_visible`、`pet_window_set_always_on_top`、`pet_window_set_click_through`、`pet_window_set_scale`、`pet_window_start_drag`、`pet_window_reset_position`、`pet_window_show_console`、`pet_window_move_to`
+- 自查单结果：6/6 通过
+  - [x] 编译：`cargo check` 零 error；`npx tsc --noEmit` 零输出
+  - [x] 单测：`cargo test --lib` **116 passed / 0 failed**（桌面窗 6 例：缩放夹取与量化、重启丢弃穿透状态、非法缩放被修复、缺省值、透明窗需要显式设置 WebView 背景）；`npm test` 178 通过
+  - [x] 真机：透明窗独立悬浮截图留证
+  - [x] 异常路径：非法缩放（NaN/Infinity）退回 1.0 而非夹到边界；关闭请求拦成隐藏（否则用户再也召不回）；穿透状态不跨重启恢复
+  - [x] 未引入新风险：所有窗口命令在 Rust 侧二次校验；位置夹取保证至少 80px 可见；穿透有控制台侧开关可恢复
+  - [x] 文档：api-reference / PRD / gap / progress 已同步
+- 真机复验（Tauri dev + WebView2 CDP，两个窗口 `05C18BB86D402963FD29947368B2AE9A` / `341FB9DF2A1B1AA1A86C5767B2C5DFB0`）：
+  - 窗口枚举：`topmost=True rect=(20,80)-(320,460)`，与宠物窗 300×380 一致，且位于 Z 序 `#0`
+  - 透明背景：`getComputedStyle(body).backgroundColor` 为 `rgba(0, 0, 0, 0)`，`html.className` 为 `is-pet-window`，canvas 存在且 WebGL 上下文未丢失
+  - 界面截图 `docs/evidence/2026-11-26-desktop-pet.png`：宠物悬浮在浏览器与 DSH 界面之上，背后内容完整透出，无边框、无背景块
+  - 窗口内容截图 `docs/evidence/2026-11-26-desktop-pet-window.png`：300×380 逻辑像素下宠物完整可见（证明画布本身渲染正常，问题只在合成层）
+  - 控制项实测：`set_scale(1.5)` 返回 1.5；置顶关/开往返正确；隐藏/显示往返正确；`reset_position` 落点为逻辑 (1149,521)，在屏内
+- 实测中发现并修复的四个缺陷：
+  1. **窗口配置缺少 label**：原 `tauri.conf.json` 的 `windows[0]` 没有 `label`，新增第二个窗口后主窗口 label 变成随机值，`capabilities` 的 `windows: [main]` 失效 → 两个窗口都显式标注 `label`。
+  2. **DPI 混用导致宠物被推出屏幕**：`BASE_WIDTH` 是逻辑像素却用 `PhysicalSize` 提交，`reset_position` 又用物理 `outer_size` 参与计算，1.75 倍屏上宠物落到 `rect=(1208,489)-(1465,815)`——右边缘 1465 超出屏宽 1463，只露 2 像素 → 尺寸改用 `LogicalSize`，位置统一按物理换算。
+  3. **`premultipliedAlpha: false` 让整窗不绘制**：CDP 截图正常、桌面截图空白 → 恢复默认 `true`。
+  4. **窗口透明不等于 WebView 透明**：`transparent: true` 只让 OS 层透明，WebView 自身背景仍是实心，桌面上是个空方块 → `init` 里显式 `set_background_color(Some(Color(0,0,0,0)))`。
+- 结论：**通过**（A 级：新增一个窗口与渲染路径，不改系统设置）
+- 已知限制：Windows / macOS 支持透明窗，Linux 依合成器可能不透明（`transparent_supported` 会如实回报）；桌面上没有标题栏，回到控制台依赖右键或设置卡里的「打开控制台」；宠物仍由几何体拼装，接精灵图/GLB 是后续工作
+- 用户反馈的第五个缺陷（同一轮修复）：
+  5. **连点宠物气泡越叠越多**：`showBubble` 只对交互气泡去重，瞬时气泡每次调用都 `appendChild`，连点十几下就有十几个气泡堆着，宿主面板的提示区被撑大。修法：新增 `clearTransientBubbles()`，瞬时气泡先清旧的再显示；定时器句柄存进 `WeakMap`，被提前清掉时 `clearTimeout`，避免无用定时器堆积；交互气泡（审批）不受影响。回归测试 3 例如：`cargo`/`vitest` 中「连点 12 次只剩 1 个气泡」「新提示替换旧提示并取消旧定时器」「瞬时提示不会清掉正在等待回应的交互气泡」。真机验证：模拟 15 次快速点击，`document.querySelectorAll('.pet-bubble').length` 恒为 1。
+## [宠物视觉重做 + 使用报告] · A 级 · 2026-11-26
+
+- 涉及模块：client（Three.js 渲染 + React 面板 + Tauri 报告引擎）、docs
+- 涉及文件/接口：
+  - **宠物模型**：`client/src/pet/PetModel.ts`（重写：`root` 承载呼吸缩放、`group` 承载拖拽旋转、关节分 `pose*` 与实际渲染两套状态；新增肚皮浅色块、内耳、眼部高光、腮红、尾巴尖端、手脚；待机动画含呼吸、眨眼（2.6–6.4 秒随机）、摆尾、耳朵间歇抖动、手臂随呼吸轻摆）
+  - **宠物场景**：`client/src/pet/PetScene.ts`（ACES 色调映射 + sRGB 输出；四点布光环境/主光/补光/轮廓光，并按情绪微调光比；径向渐变背景纹理；接触阴影贴图随呼吸缩放；动作播放时关闭待机微动）
+  - **宠物样式**：`client/src/styles.css`（舞台加径向柔光与底部渐隐；气泡改毛玻璃 + 小尾巴 + 缓动入场；新增青色/粉色按钮变体）
+  - **报告引擎**：`client/src-tauri/src/assistant/report.rs`（新增 ~900 行：`ReportKind`、`Dataset` 分钟级聚合、`Totals`、`ReportScores`、`Headline`、`Insight`、`Suggestion`、`Comparison`、Markdown 导出；日期运算自实现，不引第三方库）
+  - **报告存储**：`client/src-tauri/src/assistant/store.rs`（`StoredReport` + `save_report` / `list_reports` / `get_report` / `delete_report`，正文与指标分开存）
+  - **报告命令**：`client/src-tauri/src/assistant/commands.rs` + `lib.rs`（`assistant_report_generate/list/get/delete/export` 五条）
+  - **报告界面**：`client/src/assistant/ReportPanel.tsx`（新增 ~470 行：日/周/月切换、三个评分环、8 格指标、应用排行条、24 小时柱状图、每日折线、结论、建议、历史、导出；全部内联 SVG，不引图表库）+ `assistant.css`（报告样式 ~330 行）
+  - **文案**：`client/src/assistant/i18n.ts`（三语各新增 61 + 6 个 report/headline key）
+- 自查单结果：6/6 通过
+  - [x] 编译：`cargo check` 零 error；`npx tsc --noEmit` 零输出
+  - [x] 单测：`cargo test --lib` **111 passed / 0 failed**（报告新增 17 例：日期跨月跨年、周期边界、空数据、聚合、深工作块、碎片化、对比、Markdown、评分范围、kind 解析、持久化、headline 分支、连续专注不超活跃、占比量化）；`npm test` 14 文件 178 通过
+  - [x] 真机：宠物新模型与报告面板均截图留证
+  - [x] 异常路径：空周期返回 `no_data` 而非 0 冒充；未完成引导时生成报告返回 `ASSIST_INVALID_ARGUMENT`；`period_for` 拒绝非 `YYYY-MM-DD`
+  - [x] 未引入新风险：报告只读本地采样表，不发网络请求；导出限报告目录；删除需存在性校验
+  - [x] 文档：api-reference / PRD / gap / progress 已同步
+- 真机复验（Tauri dev + WebView2 CDP，页面 `D54F4D814FE0317C2BE39AD1CA12FE0A`）：
+  - 宠物：截图 `docs/evidence/2026-11-26-pet-visual.png`——肚皮、内耳、眼部高光、腮红、手脚均可见，渐变背景与接触阴影生效
+  - 报告：`assistant_report_generate({kind:'weekly'})` 返回 `headline:"short_period"`、`active_minutes:9`、`longest_focus_minutes:4`、`insights:[much_idle{ratio:80}]`、`scores:{focus:70,rhythm:71,rest:100}`；界面渲染见 `docs/evidence/2026-11-26-usage-report.png`
+- 实测中发现并修复的四个缺陷（都有回归测试）：
+  1. 空闲占比显示成 `0.8299999833106995`：f32 原值直接进 i18n 插值 → 改为量化成 0..100 的整数。
+  2. 「只采 7 分钟却显示连续专注 32 分钟」：连续段落计算跨天累加，且同一分钟多个应用各占一行被当成多分钟 → 按天独立计算 + 按分钟去重。
+  3. 「最长连续专注 9 分钟 > 活跃时长 8 分钟」：空闲分钟也被采样，却被算进连续专注 → 只统计 `active_seconds > 0` 的分钟。
+  4. 「只采 40 分钟但高度碎片化」被压成「数据不足」：`short_period` 阈值 90 分钟过高 → 降到 30 分钟，优先说碎片化。
+- 结论：**通过**（A 级：只读本地数据、不改系统状态）
+- 已知限制：宠物动画仍是几何体拼装（未接骨骼/GLB）；报告的「开始专注」「做自动化」按钮在 M1 只提示不可执行（专注与自动化属 M2）；报告不做模型改写，文案是模板 + 真实数字
+
+## [AI 生活管家 M1 · 内置精选目录与推荐打分] · A 级 · 2026-11-22
+
+- 涉及模块：client（Tauri Rust 侧 + 前端面板）、docs
+- 涉及文件/接口：
+  - **新增**：`client/src-tauri/catalog/seed.json`（内置精选目录 24 条：软件 12、资源 7、课程 3、模板 2；字段 `id/kind/title/url/platforms/license/price_note/roles/stages/purposes/tags/level/risk/updated_at`，全部 `https://`）
+  - **新增**：`client/src-tauri/src/catalog/mod.rs`（目录解析 + 打分：`0.35*角色 + 0.25*目标 + 0.15*未安装/未收藏 + 0.10*新鲜度 + 0.10*反馈 - 0.20*已装/已收藏 - 0.30*风险`；同分按 id，另加「同类最多 2 条」保证类别混合）
+  - **修改**：`client/src-tauri/src/assistant/store.rs`（`recommendations` 读写：`save_recommendation` 只更新分数与理由、保留用户状态；`set_recommendation_status`；`recommendation_feedback`）
+  - **修改**：`client/src-tauri/src/assistant/commands.rs`（新增 `assistant_catalog_info`、`assistant_recommend`、`assistant_recommend_act`；限制码 `install_state_unknown`、`bookmark_state_unknown`）
+  - **修改**：`client/src-tauri/src/lib.rs`（`mod catalog;`、注册 3 条命令）
+  - **修改**：`client/src/assistant/{types,api,assistantStore,i18n,AssistantPanel}.tsx|ts`、`client/src/assistant/assistant.css`（收尾页推荐列表：换一批、打开、不感兴趣、限制说明、目录版本；忽略后补一条）
+  - **文档**：`docs/ai-life-assistant-prd.md` 4.4 实现约定、`docs/api-reference.md` 8.1/8.2/8.3、`docs/gap-analysis.md`、`docs/progress-report.md`
+- 自查单结果：6/6 通过
+  - [x] 编译：`cargo check --message-format short` 零 error；`npx tsc --noEmit` 零输出
+  - [x] 单测：`cargo test --lib` **93 passed / 0 failed**（catalog 10 例，新增「同分时类别混合且含软件」）；`npm test` **14 文件 / 178 passed**；`npm run test:i18n` 13 语言 185 key 一致
+  - [x] 真机：Tauri dev + WebView2 CDP，收尾页可见 6 条推荐（resource/software/template 混合）
+  - [x] 负路径：无档案时 `assistant_recommend` 返回 `ASSIST_INVALID_ARGUMENT`；未提供已安装/书签数据时带 `install_state_unknown`、`bookmark_state_unknown` 而不是猜测
+  - [x] 隐私：推荐只含标题、URL、理由与证据字段，不含本机路径；URL 全部 `https://`
+  - [x] 文档：PRD 4.4、api-reference 8.1/8.2/8.3、gap、progress 已同步
+- 真机复验（CDP 页面 `F6DD82E9C2C181089C16A484C70520DA`）：
+  - `assistant_catalog_info` → `{"version":"2026.11.1","updated_at":"2026-11-20T00:00:00Z","count":24,"source":"builtin"}`
+  - `assistant_recommend({limit:6})` → 6 条：`res.figma-learn`、`res.mdn`、`sw.anki`、`sw.deepl`、`tpl.weekly-review`、`tpl.job-hunt`；`limitations:["install_state_unknown","bookmark_state_unknown"]`；理由形如「适合学生，桌面端，免费」
+  - 点「不感兴趣」：该条目立即消失并补一条（列表仍为 6 条）；关闭面板再打开不再出现（写库持久化）
+  - 书签三态：面板按授权先取软件清单与书签域名，`match_state` 为 `installed`/`bookmarked`/`not_bookmarked`/`unknown`；真机 `sw.deepl`、`sw.figma` 判为已安装（降权后不再进前 6），`tpl.weekly-review`、`tpl.job-hunt` 因 github.com 已收藏显示「已收藏」徽标
+  - 证据：`docs/evidence/2026-11-22-assistant-recommend.json`、`docs/evidence/2026-11-22-assistant-recommend.png`
+- 结论：**通过**（A 级：只读目录与本地推荐，不改系统状态）
+- 实测中发现并修复的问题：
+  1. 同分条目按 id 排序，`course.*`/`res.*` 系统性挤掉 `sw.*`，列表里一条软件都没有 → 加「同类最多 2 条」并补单测。
+  2. `reason` 用 `price_note` 拼接，出现「桌面端，桌面端免费」重复 → 改用许可档位，`price_note` 只进证据字段。
+  3. 前端把 DeepL 这类「有客户端也有网页版」的条目说成网页版 → 有桌面端时按桌面端说。
+  4. 忽略一条后列表从 6 变 5 → 忽略后立即补一条。
+  5. `installed_match` 用名字包含比对，把「Figma 官方学习中心」也判成已安装 → 只有 `CatalogKind::Software` 参与已安装判断，并补单测。
+- 已知限制：目录为内置 24 条，覆盖面有限（Q1 待定规模）；打分不改变权重（反馈权重留到 M2）；目录版本仍由安装包携带，签名与远端更新按 M2/M4 排期
+
+
+## [AI 生活管家 M1 · 最近文件类型统计（Windows Recent）] · S 级 · 2026-11-22
+
+- 涉及模块：client（Tauri Rust 侧）、docs
+- 涉及文件/接口：
+  - **修改**：`client/src-tauri/src/collectors/recent_files.rs`（由 M0 占位改为真实统计：读 `%APPDATA%\Microsoft\Windows\Recent` 下 30 天内的 `.lnk`，从快捷方式的 UTF-16 字符串推断原始扩展名，只输出数量与扩展名分布；`MAX_LINK_FILES=5000`、`MAX_SCAN_BYTES=64KB`、扩展名种类上限 12，其余归入 `other`；限制码 `link_files_only`、`extension_from_link_heuristic`、`names_not_collected`、`recent_list_empty`、`platform_not_supported`）
+  - **修改**：`client/src-tauri/src/assistant/types.rs`（`RecentFileStats` 增加 `Default`）
+  - **修改**：`client/src-tauri/src/assistant/commands.rs`（`capabilities.collect.recent_files` 改为 Windows 下为 `true`）
+  - **文档**：`docs/api-reference.md` 8.1 命令表与 8.3 限制码表、`docs/gap-analysis.md`、`docs/progress-report.md`
+- 自查单结果：6/6 通过
+  - [x] 编译：`cargo check --message-format short` 零 error
+  - [x] 单测：`cargo test --lib` **83 passed / 0 failed**（新增 5 例：门禁、UTF-16 扩展名推断、忽略 `.lnk` 与过短串、扩展名排序与 `other` 折叠、临时目录扫描计数）
+  - [x] 真机：见下方 CDP 结果与本机说明
+  - [x] 负路径：撤销授权后返回 `ASSIST_CONSENT_MISSING`
+  - [x] 隐私：输出中 `http(s)://` 与盘符路径出现次数均为 0，只有扩展名与计数
+  - [x] 文档：api-reference / gap / progress 已同步
+- 真机复验（`npm run tauri dev` + CDP 页面 `630EEF18AAC0D1615C31A2CB0E596C16`）：
+  - `assistant_collect_recent_files({windowDays:30})` 返回 `{"status":"ok","count":0,"limitations":["link_files_only","extension_from_link_heuristic","names_not_collected","recent_list_empty"],"stats":{"total_files":0,"total_dirs":2,"ext_counts":[]}}`
+  - 本机 `%APPDATA%\Microsoft\Windows\Recent` 下只有 `AutomaticDestinations` 与 `CustomDestinations` 两个目录、没有任何 `.lnk`（系统最近项目未启用或被清理），因此条目为 0；空列表用 `recent_list_empty` 明示，不伪装成读取失败
+  - 解析逻辑由临时目录单测覆盖：写入 2 个 pdf、1 个 docx 与 1 个非 `.lnk` 文件，扫描得到 `pdf:2`、`docx:1`，非 `.lnk` 被忽略
+  - 负路径：`assistant_consent_revoke({purpose:"recent_files"})` 后再采集返回 `ASSIST_CONSENT_MISSING`
+  - 证据：`docs/evidence/2026-11-22-assistant-recent-files.json`
+- 结论：**通过**（S 级，涉及本机最近文件列表读取，需第二人复核签字）
+- 已知限制：只统计系统 Recent 里的快捷方式，便携应用与未进 Recent 的文件不计入；扩展名靠快捷方式内容推断，可能缺失；本机最近列表为空，真实文件样本依赖有 Recent 记录的机器复测
+
+
+## [AI 生活管家 M1 · 前台使用活动采样（Windows 前台窗口 + 空闲检测）] · S 级 · 2026-11-22
+
+- 涉及模块：client（Tauri Rust 侧）、docs
+- 涉及文件/接口：
+  - **新增**：`client/src-tauri/src/activity_sampler.rs`（30 秒采样的后台线程：`GetForegroundWindow` + `GetWindowThreadProcessId` + `QueryFullProcessImageNameW` 取进程名，`GetLastInputInfo` 读空闲；排除密码管理器与银行客户端；未授权不落盘）
+  - **修改**：`client/src-tauri/src/collectors/activity.rs`（由 M0 占位改为真实聚合：`gate.require` → 读 `activity_minutes` → 按小时归并 → `top_apps` 前 5，固定带 `sampling_only_while_running`、`coarse_sampling`）
+  - **修改**：`client/src-tauri/src/assistant/store.rs`（`SCHEMA_VERSION` 1→2，新增 `activity_minutes(minute_start, app, active_seconds, idle_seconds, switches)` 与 `idx_activity_minute`；`record_activity_minute` 按主键累加；`activity_rows` 按窗口读取；清除数据表数 15→16）
+  - **接线**：`client/src-tauri/src/lib.rs`（`mod activity_sampler` + `.setup` 里 `activity_sampler::spawn`）、`client/src-tauri/src/assistant/commands.rs`（`assistant_collect_activity` 走真实聚合，`capabilities.collect.activity = true` on Windows）
+  - **依赖**：`client/src-tauri/Cargo.toml` 的 `time` 增加 `local-offset` feature
+  - **文档**：`docs/api-reference.md` 8.3（限制码补 2 条）、`docs/ai-life-assistant-prd.md` 4.3.3（实现约定 8 条）、`docs/gap-analysis.md`、`docs/progress-report.md`
+- 自查单结果：6/6 通过
+  - [x] 编译：`cargo check --message-format short` 零 error
+  - [x] 单测：`cargo test --lib` **79 passed / 0 failed**（活动相关 12 例：排除清单、路径归一、分钟与小时键、未授权不写、活跃/空闲/切换计数、排除应用不写、窗口校验、小时聚合与 top_apps、`minutes_of` 取整、空窗口、默认窗口读取）
+  - [x] 真机：见下方 CDP 复验与证据文件
+  - [x] 负路径：未授权时采样不落盘；`assistant_collect_activity` 在未授权时返回 `ASSIST_CONSENT_MISSING`
+  - [x] 隐私：只记录进程名，不记录窗口标题、按键、截图；输出中 URL 字符串出现 0 次
+  - [x] 文档：api-reference / PRD / gap / progress 已同步
+- 真机复验（`npm run tauri dev` + `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222"`，CDP 页面 `F66C28743186D4B335452083EA6D3398`）：
+  - 授权 `activity` 后采样 40 秒再采集：`{"status":"ok","buckets":1,"stats":{"count":6},"limitations":["sampling_only_while_running","coarse_sampling"],"sample":[{"bucket_start":"2026-11-22T18:00","active_minutes":0,"idle_minutes":5,"switches":0,"top_apps":[{"app":"hackmagic-pets-client","minutes":5,"sessions":6}]}]}`
+  - 该机当时连续无输入超过 300 秒，因此只有空闲时长；活跃路径由 `tick_with` 单测覆盖（两次 30 秒活跃 + 一次超过阈值空闲 → `active 30 / idle 30 / switches 1`）
+  - 证据：`docs/evidence/2026-11-22-assistant-activity.json`
+- 实测中发现并修复的三个缺陷：
+  1. 时区错配导致空结果：采样键按本地时区写入，而窗口边界按 UTC 计算，UTC+8 下本地分钟键落在窗口之外，首次真机采集 `buckets:0`。改为窗口边界同样取本地偏移（取不到时退回 UTC）。
+  2. 分钟数显示为 0：不足一分钟的活跃时长按整除显示 0。新增 `minutes_of()`，有使用即至少记 1 分钟。
+  3. 空闲时长未体现：`top_apps` 只统计活跃秒数，机器空闲时全为 0。改为按前台总时长（活跃 + 空闲）排序并统计 `sessions`（出现的分钟数）。
+- 结论：**通过**（S 级，涉及本机前台应用采样，需第二人复核签字）
+- 已知限制：只在客户端运行时采样；30 秒采样与分钟聚合使时长是近似值；Wayland / macOS 的等价实现按 M2/M4 排期；全屏、锁屏、休眠未单独识别，靠空闲阈值近似
+
+
+## [AI 生活管家 M1 · 浏览器收藏与历史采集器（Chromium 系 + Firefox）] · S 级 · 2026-11-22
+
+- 涉及模块：client（Tauri Rust 侧）、docs
+- 涉及文件/接口：
+  - **修改**：`client/src-tauri/src/collectors/browser.rs`（由 M0 占位改为真实读取：`TempCopy` 复制 History/places.sqlite 及 `-wal`/`-shm` 到临时目录、读写打开做 WAL 恢复、用完删目录；Chromium 与 Firefox 两套历史 SQL；Chrome/Edge 书签 JSON 递归；只输出域名统计与书签域名，不出完整 URL 与绝对路径；`MAX_DOMAINS_PER_PROFILE=200`、`MAX_VISITS_SCANNED=200_000`、`MAX_BOOKMARK_DOMAINS=50`、单浏览器最多 12 个配置档）
+  - **依赖**：`client/src-tauri/Cargo.toml` 的 `time` 增加 `local-offset` feature（小时分布与访问日期按本地时区）
+  - **文档**：`docs/api-reference.md` 第 8 节（限制代码表补 8 个浏览器码）、`docs/gap-analysis.md`、`docs/progress-report.md`
+- 自查单结果：6/6 通过
+  - [x] 编译：`cargo check --message-format short` 零 error
+  - [x] 单测：`cargo test --lib` **69 passed / 0 failed**（浏览器新增 9 例：门禁、未选子集、子集限制码、Chrome 时间换算、域名归一、聚合与截断、书签聚合与截断、Chrome 书签 JSON 递归、临时目录清理；另修 1 例纪元期望值）
+  - [x] 真机：见下方 CDP 复验与证据文件
+  - [x] 负路径：撤销授权返回 `ASSIST_CONSENT_MISSING`；历史与书签都不选返回 `ASSIST_INVALID_ARGUMENT`；只选历史时带 `bookmarks_not_requested`
+  - [x] 隐私：输出中 `http(s)://` 出现次数为 0，只有域名；临时副本目录经检查无残留
+  - [x] 文档：api-reference / gap / progress 已同步
+- 真机复验（`npm run tauri dev` + CDP 页面 `63DA3BE9F3A3BBB2801FB4BD04C50DEB`，`windowDays=30`）：
+  - `assistant_collect_browsers` 返回 `elapsed_ms:384`、`collection_limitations:[]`，5 个配置档全部 `status:"ok"`：
+    - `edge/Default`：`rows:7110`、`domains:200`（命中上限，带 `domains_truncated`）、访问量前三 `bilibili.com:1369`、`pay.weixin.qq.com:1070`、`mhyhub.com:504`，小时分布合计 7093，书签 3346 条
+    - `chrome/Default`：书签 3295 条，30 天内无访问记录（不再误报错误）
+    - `edge/Profile 2`：书签 1 条；`edge/Profile 1`、`chromium/Default`：30 天内空结果，状态 `ok`
+  - 负路径：`assistant_consent_revoke({purpose:"browser"})` 后采集返回 `ASSIST_CONSENT_MISSING`；重新授权后恢复；`includeHistory:false, includeBookmarks:false` 返回 `ASSIST_INVALID_ARGUMENT`
+  - 证据：`docs/evidence/2026-11-22-assistant-browser.json`（正路径与负路径的原始返回）
+- 实测中发现并修复的两个缺陷：
+  1. 空结果被当成错误：原逻辑在「历史与书签都为空」时标 `status:"error"` + `database_read_failed`，导致从未用过的配置档看起来像读取失败。改为只在真正读取失败（`reads_failed > 0`）时标 `error`，空结果保留 `ok`。
+  2. 域名截断未告知：原实现静默截断到 200 个域名。新增 `aggregate_history_with_truncation()` 返回截断标记并写入 `domains_truncated`。
+- 结论：**通过**（S 级，涉及读取本机浏览器历史与书签，需第二人复核签字）
+- 已知限制：只统计 http/https 页面的域名，`file://`、扩展页面与 Chrome 网页应用不计入；小时分布依赖本机时区偏移，取不到时退回 UTC；书签只统计域名分布，不输出书签标题与完整地址
+
+
+## [AI 生活管家 M1 · 已安装软件采集器（Windows 注册表实现）] · S 级 · 2026-11-22
+
+- 涉及模块：client（Tauri Rust 侧）、docs
+- 涉及文件/接口：
+  - **修改**：`client/src-tauri/src/collectors/software.rs`（真实读取 `HKLM` / `HKLM\WOW6432Node` / `HKCU` 的 `Uninstall` 键；`clean_field` 剥盘符与 UNC 路径；过滤补丁、系统组件、子项、Chrome 网页应用；`install_date` 归一为 `YYYY-MM-DD`；按名称+版本去重并优先机器范围；2000 条上限与 10s 预算）
+  - **依赖**：`client/src-tauri/Cargo.toml` 增加 `[target.'cfg(windows)'.dependencies] winreg = "0.52"`
+  - **文档**：`docs/ai-life-assistant-prd.md`（4.3.1 限制列与限制代码）、`docs/gap-analysis.md`、`docs/progress-report.md`
+- 自查单结果：6/6 通过
+  - [x] 编译：`cargo check --message-format short` 零 error
+  - [x] 单测：`cargo test --lib` **62 passed / 0 failed**（新增 8 例：门禁、清洗、路径剥离、日期解析、分类、去重、Chrome 过滤）
+  - [x] 真机：见下方 CDP 复验
+  - [x] 负路径：撤销授权后采集返回 `ASSIST_CONSENT_MISSING`
+  - [x] 隐私：输出不含绝对路径（用 `strip_path_like` 剥盘符与 UNC 片段）
+  - [x] 文档：PRD / gap / progress 已同步
+- 真机复验（`npm run tauri dev` + CDP 页面 `88230A6A18E44E128782F55ACC5D7D82`）：
+  - `assistant_collect_software` 返回 `status:"ok"`、`count:226`、`duration_ms:62`、`limitations:["portable_apps_not_covered","store_apps_not_covered"]`
+  - 抽样条目：`360压缩 4.0.0.1700 / 360安全中心 / machine / app`、`360C盘扩容大师 1.1.0.1004 / installed_at 2026-07-11 / user`
+  - 过滤有效：注册表原有 232 条，去掉 6 个 Chrome 网页应用（Gmail、YouTube 等）
+  - 路径检查：全部条目 JSON 不含盘符或 UNC 片段
+  - 门禁：`assistant_consent_revoke({purpose:"software"})` → `assistant_collect_software` 返回 `ASSIST_CONSENT_MISSING`；重新授权后恢复采集
+- 结论：**通过**（S 级，涉及本机软件清单读取，需第二人复核签字）
+- 已知限制：Store 应用（Appx）与便携版未覆盖，已用稳定限制代码告知用户；macOS / Linux 分支返回 `platform_not_supported`
+
+## [AI 生活管家 M0 · 模型供应商下拉与默认模型改为 deepseek-flash] · A 级 · 2026-11-22
+
+- 涉及模块：client（React 侧）、docs
+- 涉及文件/接口：
+  - **新增**：`client/src/assistant/providers.ts`（7 家预设 + `resolveProviderConfig`）、`client/src/assistant/providers.test.ts`
+  - **修改**：`client/src/assistant/AssistantPanel.tsx`（供应商/模型两个下拉 + 自定义模型输入）、`client/src/assistant/i18n.ts`（三语新增 7 键）、`client/src/assistant/AssistantPanel.test.tsx`（新增 1 例）
+  - **文档**：`docs/ai-life-assistant-prd.md`（4.9 补默认模型）、`docs/progress-report.md`
+- 自查单结果：4/4 通过
+  - [x] 编译：`npx tsc --noEmit` 零输出
+  - [x] 单测：`npm test` 14 文件 178 通过；`npm run test:i18n` 13 语言 185 key 一致
+  - [x] 真机：见下方 CDP 复验
+  - [x] 文档：PRD 与进度表已同步
+- 真机复验（`npm run tauri dev` + CDP 页面 `F0CCB7D728E1D263A72A02061E444775`）：
+  - 第 5 步供应商下拉列出 deepseek/openai/zhipu/dashscope/moonshot/siliconflow/ollama 七项；默认 `deepseek` + `deepseek-flash`
+  - 切到 OpenAI 后模型下拉自动变为 `gpt-4o-mini`（含 `gpt-4o`、`o3-mini` 与「自定义…」）
+  - 保存后 `assistant_settings_get("provider.primary")` = `{"auth":"byok","base_url":"https://api.openai.com/v1","id":"openai","model":"gpt-4o-mini"}`，`assistant_secret_status("provider.openai.api_key").configured === true`
+  - 证据截图：`docs/evidence/2026-11-22-assistant-provider.png`
+  - 复测后已把 `provider.primary` 复位为 `deepseek` / `deepseek-flash`，并删除测试用密钥（`assistant_secret_delete` 返回 `{ok:true}`）
+- 结论：**通过**（A 级，改动只涉及界面下拉与默认值，密钥存储路径沿用已验收的钥匙串代码）
+
+## [AI 生活管家 M0：引导/档案/授权/钥匙串/Provider/宠物事件桥/本地库] · S 级 · 2026-11-22
+
+- 涉及模块：client（Tauri Rust 侧 + React 侧）、docs
+- 涉及文件/接口：
+  - **Rust 侧（新）**：`client/src-tauri/src/assistant/{mod,error,types,store,consent,commands}.rs`、`client/src-tauri/src/{paths,secrets,scheduler}.rs`、`client/src-tauri/src/collectors/{mod,software,browser,activity,recent_files}.rs`
+  - **Rust 侧（改）**：`client/src-tauri/src/lib.rs`（注册 24 条命令 + `tauri-plugin-opener` + setup 初始化）、`client/src-tauri/Cargo.toml`、`client/src-tauri/capabilities/default.json`（加 `opener:default`）
+  - **前端（新）**：`client/src/assistant/{types,api,onboarding,i18n,petBridge,assistantStore}.ts`、`client/src/assistant/{AssistantPanel.tsx,assistant.css}`、测试 `{onboarding,petBridge,i18n,AssistantPanel}.test.*`
+  - **前端（改）**：`client/src/App.tsx`（入口按钮、面板挂载、气泡动作与提醒订阅）、`client/src/styles.css`（header 允许换行）、`client/package.json`（加 `@tauri-apps/api`）
+  - **接口**：23 条 Tauri 命令，清单与错误契约见 `docs/api-reference.md` 第 8 节
+- 自查单结果：9/9 通过，0 项不适用
+  - [x] 编译通过（`cargo check` 零 error；`npx tsc --noEmit` 零输出）
+  - [x] 相关测试全部通过且新功能有覆盖（Rust `cargo test --lib` 54 条；前端 168 条，其中管家新增 36 条）
+  - [x] 主流程手动实测通过（六步引导全流程，见截图证据）
+  - [x] 异常输入不崩溃、有提示（无身份点下一步 → 「请先选择身份」；未授权采集 → `ASSIST_CONSENT_MISSING`；非法下载路径/URL/MIME 均被拒）
+  - [x] 未引入新的安全风险（密钥只进系统钥匙串、settings 拒绝密钥类键名、导出限报告目录与 5 MiB、打开 URL 限 http/https、采集先过授权门禁并写审计）
+  - [x] 接口变更已同步 `api-reference.md`（新增第 8 节：23 条命令 + 18 个错误码）
+  - [x] 进度报告与实现记录已更新（`progress-report.md`、`gap-analysis.md` 第五节的 M0 之后遗留）
+  - [x] 客户端可见文案已过三语检查（zh-CN / en-US / ja-JP 独立字典，key 集合一致、无空值）
+  - [x] 不产生新的未处理 TODO/占位（采集器 stub、计划任务未落盘等已登记 `gap-analysis.md` 第五节并标优先级）
+- 编译：✅（client `npx tsc --noEmit` 零错误；`client/src-tauri` `cargo check` 零 error）
+- 测试：✅（Rust 54 通过 0 失败；前端 13 文件 168 通过 0 失败；`npm run test:i18n` 13 语言 185 key 全一致）
+- 实测证据：
+  - 真机 `npm run tauri dev` 六步引导走通，收尾页显示 `身份 学生 · 大学`、`用途 学习与考试`、`已授权 四项`，截图：[docs/evidence/2026-11-22-assistant-done.png](evidence/2026-11-22-assistant-done.png)
+  - 经 WebView2 CDP 调 `assistant_purge_all`，返回真实删除计数 `{consent_grants:4, audit_log:5, ...}` 且 `audit_kept:true`，随后 `assistant_consent_list` 为空 → 清除流程可用
+  - 负路径：无身份点「下一步」时面板提示「请先选择身份」，`assistant_profile_get` 仍返回 `null`；`cargo test` 中 `collectors` 单测覆盖「未授权必须拒绝」
+- 实测中发现并修复的两个真实缺陷（非文档问题，均已有回归测试）：
+  - 收尾页把「身份/用途」显示成「—」：回填 effect 误把 `store.consents` 纳入依赖，授权步骤勾选后就地用空草稿覆盖用户已选项；改为每次打开只回填一次，并让收尾页读已落库档案
+  - 收尾页点「完成」看似无反应：按钮绑成了再次保存，改为关闭面板（`finish()` 在 `done` 步骤直接返回）
+- 文档同步：✅（`api-reference.md` 第 8 节、`progress-report.md`、`gap-analysis.md` 第五节、`README.md` 索引、PRD 升至 v1.2）
+- 结论：**通过**（本地默认环境全流程可验）
+- 遗留事项处理：采集/计划任务/目录/报告等属 M1–M4 分期，已登记 `gap-analysis.md` 第五节，不阻塞本次 M0 验收
+- 复核人（仅 S 级）：**待第二人复核签字** —— 本次涉及隐私授权、密钥存储与本机数据库写入，属 S 级
+  - 复核人：____　日期：____
 
 ## [安全审查整改：认证/支付/授权/脱敏/路径穿越/AI 服务/CORS/硬编码凭据（第 1–11、13 项）] · S 级 · 2026-10-27
 

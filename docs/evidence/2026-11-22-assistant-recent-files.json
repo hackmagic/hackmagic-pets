@@ -1,0 +1,35 @@
+{
+  "collected_at": "2026-11-22T18:55:00+08:00",
+  "page_id": "630EEF18AAC0D1615C31A2CB0E596C16",
+  "command": "assistant_collect_recent_files",
+  "args": {
+    "windowDays": 30
+  },
+  "positive": {
+    "status": "ok",
+    "count": 0,
+    "limitations": [
+      "link_files_only",
+      "extension_from_link_heuristic",
+      "names_not_collected",
+      "recent_list_empty"
+    ],
+    "stats": {
+      "total_files": 0,
+      "total_dirs": 2,
+      "ext_counts": []
+    },
+    "url_leak_count": 0,
+    "absolute_path_leak_count": 0
+  },
+  "negative": {
+    "revoked_consent": {
+      "code": "ASSIST_CONSENT_MISSING"
+    }
+  },
+  "machine_note": "本机 %APPDATA%\\Microsoft\\Windows\\Recent 下只有 AutomaticDestinations 与 CustomDestinations 两个目录，没有任何 .lnk，因此最近文件条目为 0；解析逻辑由 scans_directory_and_counts_extensions 用临时目录验证（2 个 pdf + 1 个 docx + 1 个非 lnk 被忽略）",
+  "notes": [
+    "只统计数量与扩展名分布，不返回文件名与完整路径",
+    "扩展名从快捷方式内的 UTF-16 字符串推断，可能缺失"
+  ]
+}

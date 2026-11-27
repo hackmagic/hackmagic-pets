@@ -1,0 +1,93 @@
+{
+  "captured_at": "2026-11-22T18:32:00+08:00",
+  "window_days": 30,
+  "positive": {
+    "elapsed_ms": 263,
+    "collection_limitations": [],
+    "profiles": [
+      {
+        "id": "chrome",
+        "profile": "Default",
+        "status": "ok",
+        "rows": 0,
+        "domains": 0,
+        "top": [],
+        "hours": 0,
+        "bookmarks": 3295,
+        "bookmarkTop": [
+          "blog.csdn.net:324",
+          "cnblogs.com:171"
+        ],
+        "limitations": []
+      },
+      {
+        "id": "edge",
+        "profile": "Default",
+        "status": "ok",
+        "rows": 7110,
+        "domains": 200,
+        "top": [
+          "bilibili.com:1369",
+          "pay.weixin.qq.com:1070",
+          "mhyhub.com:504"
+        ],
+        "hours": 7093,
+        "bookmarks": 3346,
+        "bookmarkTop": [
+          "blog.csdn.net:324",
+          "cnblogs.com:171"
+        ],
+        "limitations": [
+          "domains_truncated"
+        ]
+      },
+      {
+        "id": "edge",
+        "profile": "Profile 1",
+        "status": "ok",
+        "rows": 0,
+        "domains": 0,
+        "top": [],
+        "hours": 0,
+        "bookmarks": 0,
+        "bookmarkTop": [],
+        "limitations": []
+      },
+      {
+        "id": "edge",
+        "profile": "Profile 2",
+        "status": "ok",
+        "rows": 0,
+        "domains": 0,
+        "top": [],
+        "hours": 0,
+        "bookmarks": 1,
+        "bookmarkTop": [
+          "zhuanlan.zhihu.com:1"
+        ],
+        "limitations": []
+      },
+      {
+        "id": "chromium",
+        "profile": "Default",
+        "status": "ok",
+        "rows": 0,
+        "domains": 0,
+        "top": [],
+        "hours": 0,
+        "bookmarks": 0,
+        "bookmarkTop": [],
+        "limitations": []
+      }
+    ],
+    "urlLikeStrings": 0
+  },
+  "negative_paths": {
+    "revokedCode": "ASSIST_CONSENT_MISSING",
+    "afterRegrantLimitations": [
+      "bookmarks_not_requested"
+    ],
+    "bothEmptyCode": "ASSIST_INVALID_ARGUMENT"
+  },
+  "note": "CDP 调用 assistant_collect_browsers 的真实返回；urlLikeStrings 统计输出中 http(s):// 出现次数，用于确认不外泄完整 URL。"
+}

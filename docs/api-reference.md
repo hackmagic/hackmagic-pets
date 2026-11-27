@@ -512,4 +512,122 @@ signature = hex(HMAC-SHA256(PAYMENT_WEBHOOK_SECRET, payload))
 
 ---
 
+## 8. 桌面客户端 Tauri 命令（AI 生活管家）
+
+由 `client/src-tauri` 实现，前端通过 `@tauri-apps/api` 的 `invoke` 调用，命令注册见 `client/src-tauri/src/assistant/commands.rs`。
+
+- 入参用 camelCase（如 `windowDays`），返回值用 snake_case（与 PRD 7.x 表字段一致）。
+- 自定义命令不需要在 `capabilities` 中声明权限；只有插件命令（如 `opener`）需要。
+- 所有命令不 panic：参数在 Rust 侧二次校验，错误统一为 `{ code, message, hint }` 结构。
+- 采集类命令单次预算 10s，计划任务 5s，钥匙串 3s。
+
+### 8.1 命令表
+
+| 命令 | 入参 | 返回 | 说明 |
+|------|------|------|------|
+| `assistant_collect_software` | 无 | `CollectorResult<SoftwareItem>` | 读注册表 Uninstall 键，Windows 已实现 |
+| `assistant_collect_browsers` | `windowDays?`、`includeHistory`、`includeBookmarks` | `BrowserCollection` | Chromium 系与 Firefox 的域名聚合与书签统计 |
+| `assistant_collect_activity` | `start?`、`end?` | `CollectorResult<ActivityBucket>` | 前台活动采样，M0 起为占位 |
+| `assistant_collect_recent_files` | `windowDays?` | `CollectorResult<RecentFileStats>` | 最近文件类型统计（Windows：读 Recent 下的快捷方式，只出数量与扩展名分布） |
+| `assistant_consent_grant` | `purpose`、`scope?` | `{ ok }` | 记录授权，同告知版本幂等 |
+| `assistant_consent_revoke` | `purpose` | `{ ok }` | 撤销授权 |
+| `assistant_consent_list` | 无 | `ConsentList` | 当前有效授权与告知版本 |
+| `assistant_profile_get` | 无 | `Profile \| null` | 单行档案，未建立时返回 `null` |
+| `assistant_profile_save` | `profile` | `Profile` | 校验后写入，版本号自增 |
+| `assistant_settings_get` | `key` | `{ value }` | 读设置，键名受限 |
+| `assistant_settings_set` | `key`、`value` | `{ ok }` | 写设置，拒绝密钥类键名 |
+| `assistant_purge_all` | 无 | `PurgeReport` | 清除本地数据，仅保留匿名审计 |
+| `assistant_secret_set` | `id`、`value` | `{ ok }` | 写系统钥匙串，单条 ≤ 4096 字符 |
+| `assistant_secret_status` | `id` | `{ configured }` | 只返回是否已配置，不回显值 |
+| `assistant_secret_delete` | `id` | `{ ok }` | 删除钥匙串条目 |
+| `assistant_scheduler_upsert` | `automationId`、`cron`、`timezone`、`argv` | `{ osTaskId, nextRun }` | M0 只校验参数 |
+| `assistant_scheduler_remove` | `osTaskId` | `{ ok }` | M0 只校验参数 |
+| `assistant_scheduler_list` | 无 | `{ tasks }` | M0 返回空数组 |
+| `assistant_paths_info` | 无 | `{ dataDir, reportDir }` | 数据与报告目录 |
+| `assistant_export_file` | `suggestedName`、`content`、`mime` | `{ path }` | 只写报告目录，单次 ≤ 5 MiB |
+| `assistant_open_url` | `url` | `{ ok }` | 只接受 http/https |
+| `assistant_open_path` | `path` | `{ ok }` | 只接受报告目录内已存在文件 |
+| `assistant_catalog_info` | 无 | `{ version, updated_at, count, source }` | 内置精选目录信息 |
+| `assistant_recommend` | `request`（`limit`、`installed`、`bookmarkedDomains`） | `{ items, catalog_version, generated_at, limitations }` | 需已保存档案；结果写库 |
+| `assistant_recommend_act` | `id`、`status`（`accepted`/`dismissed`/`installed`） | `{ ok }` | 采纳、忽略、标记已安装 |
+| `assistant_report_generate` | `kind`（`daily`/`weekly`/`monthly`）、`endDate?` | `ReportDetail` | 按本机采样生成并落库；需已完成引导 |
+| `assistant_report_list` | — | `ReportSummary[]` | 历史报告（不含正文） |
+| `assistant_report_get` | `id` | `ReportDetail \| null` | 含结构化指标与 Markdown 正文 |
+| `assistant_report_delete` | `id` | `{ ok }` | 删除不存在时报参数错误 |
+| `assistant_report_export` | `id` | `{ path }` | 写报告目录，文件名 `{kind}-{period_end}.md` || `assistant_platform_info` | 无 | `{ os, version, arch, capabilities }` | 能力表用于前端降级 |
+| `pet_window_info` | — | `PetWindowInfo` | 桌面宠物窗状态（可见/置顶/穿透/缩放/位置） |
+| `pet_window_set_visible` | `visible` | `PetWindowInfo` | 显示或隐藏独立宠物窗 |
+| `pet_window_set_always_on_top` | `enabled` | `PetWindowInfo` | 置顶，持久化 |
+| `pet_window_set_click_through` | `enabled` | `PetWindowInfo` | 鼠标穿透；**不跨重启恢复** |
+| `pet_window_set_scale` | `scale` | `PetWindowInfo` | 0.6–1.8，非法值退回 1.0 |
+| `pet_window_start_drag` | — | — | 拖动整窗（无标题栏） |
+| `pet_window_reset_position` | — | `PetWindowInfo` | 挪回主屏右下角 |
+| `pet_window_move_to` | `x`、`y`（逻辑像素） | `PetWindowInfo` | 移到指定坐标，用于找回宠物 |
+| `pet_window_show_console` | — | — | 显示并聚焦控制台窗 |
+### 8.2 行为约束
+
+- 采集类命令先过授权门禁：未授权返回 `ASSIST_CONSENT_MISSING`，并写一条拒绝审计。
+- 采集状态分三档：未授权返回错误；已实现但有局限时 `status` 为 `ok` 或 `partial` 并带稳定 `limitations`；尚未实现的采集器返回 `status: "unsupported"` + `limitations: ["not_implemented_m0"]`。
+- 采集结果不含绝对路径与完整 URL：软件清单剥掉盘符与 UNC 路径，浏览器只输出域名统计。
+- 浏览器读取走「复制到临时目录再打开」：副本用完即删，原文件不会被写入。
+- 推荐只来自内置精选目录（`catalog/seed.json`），模型不得新增条目；同一类别单次最多 2 条，已忽略的条目不再出现；打分因子不含付费或推广权重。
+- 计划任务在 M0 只做参数校验（cron 5 段或 `@daily` 等宏、IANA 时区、argv 限长），随后返回 `ASSIST_UNSUPPORTED_PLATFORM`。
+- 密钥只进系统钥匙串（Windows 凭据管理器）；`settings` 拒绝任何含 `secret`/`token`/`password`/`api_key` 的键名。
+
+### 8.3 采集器限制代码
+
+`limitations` 中出现的稳定机器码，由前端本地化，不随迭代改变含义。
+
+| 代码 | 含义 |
+|------|------|
+| `portable_apps_not_covered` | 便携软件、绿色版不在注册表，未覆盖 |
+| `store_apps_not_covered` | Windows Store 应用（Appx）尚未接入 |
+| `registry_read_partial` | 部分注册表分支读取失败，结果为残缺 |
+| `items_truncated` | 超过 2000 条上限被截断 |
+| `budget_exceeded` | 采集超过 10s 预算，提前结束 |
+| `platform_not_supported` | 当前平台尚未实现该采集器 |
+| `not_implemented_m0` | M0 占位实现，功能尚未接入 |
+| `browser_not_installed` | 未发现受支持的浏览器或配置档 |
+| `profile_locked` | 配置档数据文件被占用，复制失败 |
+| `database_read_failed` | 历史或书签库读取失败，结果为残缺 |
+| `history_not_requested` | 本次未请求历史，结果中无访问记录 |
+| `bookmarks_not_requested` | 本次未请求书签，结果中无书签统计 |
+| `sampling_only_while_running` | 活动采样只在客户端运行时进行，关闭期间没有数据 |
+| `coarse_sampling` | 活动按 30 秒采样、分钟聚合，分钟数为近似值 |
+| `link_files_only` | 最近文件只统计快捷方式，不读文件本体 |
+| `extension_from_link_heuristic` | 扩展名由快捷方式内容推断，可能缺失 |
+| `names_not_collected` | 不采集文件名与完整路径 |
+| `recent_list_empty` | 系统最近列表为空（被关闭或已清理） |
+| `domains_truncated` | 域名统计超过 200 条上限被截断 |
+| `bookmarks_parse_failed` | 书签文件解析失败 |
+| `install_state_unknown` | 未提供已安装清单，安装/未安装未判断 |
+| `bookmark_state_unknown` | 未提供书签域名，收藏/未收藏未判断 |
+| `no_data_days` | 周期内部分日期没有采样，趋势不完整 |
+| `no_baseline` | 上一周期没有数据，不做同比 |
+### 8.4 错误码
+
+共 17 个：后端 16 个，另加前端桥接自用的 `ASSIST_BRIDGE_UNAVAILABLE`（不在 Tauri 运行时里调用时返回）。
+
+| 错误码 | 含义 | 建议处理 |
+|--------|------|----------|
+| `ASSIST_CONSENT_MISSING` | 缺少对应授权 | 引导到隐私面板开启 |
+| `ASSIST_SOURCE_UNAVAILABLE` | 数据源不可用 | 展示降级说明，不影响其他来源 |
+| `ASSIST_BROWSER_LOCKED` | 浏览器数据文件被占用 | 提示关闭浏览器或稍后重试 |
+| `ASSIST_PERMISSION_DENIED` | 系统拒绝访问 | 给出对应系统的授权路径 |
+| `ASSIST_PROVIDER_UNCONFIGURED` | 未配置模型供应商 | 打开 AI 配置 |
+| `ASSIST_PROVIDER_AUTH` | 供应商鉴权失败 | 重新填写并测试 |
+| `ASSIST_RATE_LIMITED` | 触发限流 | 指数退避，提示稍后 |
+| `ASSIST_SCHEMA_INVALID` | 模型输出不符合结构 | 重试一次后降级模板 |
+| `ASSIST_BUDGET_EXCEEDED` | 超出调用预算 | 暂停自动分析，保留手动 |
+| `ASSIST_QUOTA_EXCEEDED` | 托管模式配额用尽 | 提示充值或切回自带 Key 直连 |
+| `ASSIST_AUTOMATION_CONFLICT` | 计划任务冲突 | 展示冲突任务，不重复创建 |
+| `ASSIST_PATH_NOT_ALLOWED` | 路径越界 | 拒绝并记录审计 |
+| `ASSIST_UNSUPPORTED_PLATFORM` | 当前平台未实现 | 展示替代方案 |
+| `ASSIST_DELETE_INCOMPLETE` | 删除未完成 | 指出残留项，允许重试 |
+| `ASSIST_INVALID_ARGUMENT` | 参数不合法 | 高亮出错字段并说明原因 |
+| `ASSIST_INTERNAL` | 内部错误 | 记录日志，提示重试 |
+| `ASSIST_BRIDGE_UNAVAILABLE` | 不在 Tauri 环境 | 提示只能在桌面客户端使用 |
+
+---
+
 *本文档覆盖全部已实现接口，随迭代更新。*

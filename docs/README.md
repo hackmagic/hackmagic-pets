@@ -12,6 +12,7 @@
 | [functional-design.md](functional-design.md) | 主要功能详细设计（状态机/动作/音乐/命令/数据模型/接口契约） |
 | [tech-architecture.md](tech-architecture.md) | 前后端职责划分 + 技术选型（Rust/Python/Tauri） |
 | [creator-studio-design.md](creator-studio-design.md) | 创作者工厂（AI 内容生产系统：一句话→资产包） |
+| [ai-life-assistant-prd.md](ai-life-assistant-prd.md) | 「AI 生活管家」PRD v1.2（M0 已实现并验收；角色化学习/职业建议 + 授权采集 + 习惯自动化 + 宠物反应；含需求清单 69 条（编号分段 FR-01~FR-93）、技术方案、数据模型、接口契约、隐私合规、M0–M4 排期、测试用例） |
 
 ## 生产与工程
 | 文档 | 内容 |
@@ -50,3 +51,4 @@
 3. **动手开发**：`developer-guide.md` → `api-reference.md`
 4. **生产部署**：`production-design.md` → `deployment-guide.md` → `start-scripts.md`
 5. **测试质量**：`testing-guide.md` → `database-design.md` → `security-design.md`
+6. **新功能规划**：`ai-life-assistant-prd.md`（AI 生活管家，M0 已验收，按 PRD v1.2 推进 M1）

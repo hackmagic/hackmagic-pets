@@ -204,4 +204,24 @@
 
 ---
 
+## 五、AI 生活管家（M0 已完成，后续按 PRD 里程碑推进）
+
+> 依据 [ai-life-assistant-prd.md](ai-life-assistant-prd.md) v1.2。M0 交付引导、档案、授权、钥匙串、Provider 配置、宠物事件桥、本地库骨架；采集与自动化只到「契约 + 门禁 + 占位返回」，属**有意为之的分期**，已在此登记。
+
+| 项 | 状态 | 说明与优先级 |
+|----|------|--------------|
+| 四类采集器真实实现（软件清单/浏览器/使用活动/最近文件） | 🟡 | 软件清单（Windows 注册表）、浏览器（Chromium 系 + Firefox 的域名聚合与书签统计）、前台使用活动（30 秒采样 + 空闲检测 + 小时聚合）、最近文件扩展名统计；真机：软件 226 条 / 62ms，Edge 30 天 7110 次访问 / 200 个域名（`domains_truncated`）、书签 3346 条，活动 6 条分钟记录 → 1 个小时桶（`top_apps` 含 5 分钟 / 6 次会话）；最近文件（Windows Recent 下的快捷方式，只出数量与扩展名分布）已接通，本机最近列表为空故条目为 0（限制码 `recent_list_empty`），内置精选目录与推荐打分已同批交付，见下一行 |
+| 内置精选目录与推荐排序 | 🟡 | 内置目录 24 条（软件 12/资源 7/课程 3/模板 2）与打分已接通：`catalog/seed.json` + `catalog/mod.rs`，命令 `assistant_catalog_info` / `assistant_recommend` / `assistant_recommend_act`，面板收尾页可「换一批/打开/不感兴趣」；真机 6 条混合结果（resource/software/template），忽略即持久化。书签**三态**已接通：面板按授权情况先取软件清单与书签域名，`match_state` 输出 `installed`/`bookmarked`/`not_bookmarked`/`unknown`，未授权则保持「未判断」；真机 `sw.deepl`、`sw.figma` 判为已安装，`tpl.*` 因 github.com 已收藏判为已收藏。**剩余**：目录条目规模与签名/远端更新按 Q1/M2 |
+| 报告生成（日报/周报/月报） | 🟡 | 引擎与界面已完成：`report.rs` 真实指标（活跃/空闲/专注块/最长连续/切换/深夜/应用分布/24 小时/每日趋势）+ 三维评分 + headline + 洞察 + 建议 + 同比，落库与 Markdown 导出已通；真机周报验证通过并修掉 4 个数据一致性缺陷。**剩余**：建议里的「开始专注」「做自动化」在 M1 只提示不可执行（属 M2）；报告文案是模板拼装，模型改写留到接上 Provider 之后 |
+| 计划任务真实落盘（`schtasks` / `launchd` / `systemd`） | ❌ | M0 仅校验 cron/timezone/argv 后返回 `ASSIST_UNSUPPORTED_PLATFORM`；M2 P1 |
+| 习惯总结与自动化建议 | ❌ | 依赖 M1 采集；M2 P1 |
+| 记忆分层与 Agent Pack 导出 | ❌ | 表结构已建，逻辑未写；M3 P2 |
+| 托管代理与配额计费 | ❌ | M4 P2，默认走自带 Key 直连 |
+| 跨设备同步 | ❌ | 未排期（PRD 14.2 Q2 待定） |
+| 宠物提醒事件 | 🟡 | 已接 `consent_needed`、`collect_done`、`collect_unsupported`、`profile_saved`、`error` 五类与节流/勿扰策略；真实采集事件要等 M1 才会触发 |
+| macOS / Linux 采集 | 🟡 | 平台能力表已声明，实际采集 M2/M4 |
+| K12 兜底（学生-小学/初中默认关闭历史与活动采集与消费类推荐） | ✅ | `Profile::k12_guard_active()` + `defaultConsentChoices()` 已生效并有单测 |
+
+---
+
 *本盘点为后续迭代的依据，按 P0→P3 逐项推进。状态以当前工作区代码为准，代码修复后请同步更新本表。*

@@ -1,0 +1,47 @@
+{
+  "collected_at": "2026-11-22T18:44:00+08:00",
+  "page_id": "F66C28743186D4B335452083EA6D3398",
+  "command": "assistant_collect_activity",
+  "args": {
+    "start": null,
+    "end": null
+  },
+  "positive": {
+    "status": "ok",
+    "buckets": 1,
+    "limitations": [
+      "sampling_only_while_running",
+      "coarse_sampling"
+    ],
+    "stats": {
+      "count": 6,
+      "duration_ms": 0
+    },
+    "sample": [
+      {
+        "bucket_start": "2026-11-22T18:00",
+        "active_minutes": 0,
+        "idle_minutes": 5,
+        "switches": 0,
+        "top_apps": [
+          {
+            "app": "hackmagic-pets-client",
+            "minutes": 5,
+            "sessions": 6
+          }
+        ]
+      }
+    ],
+    "url_leak_count": 0
+  },
+  "negative": {
+    "revoked_consent": {
+      "code": "ASSIST_CONSENT_MISSING"
+    },
+    "unsupported_platform_note": "非 Windows 返回 platform_not_supported"
+  },
+  "notes": [
+    "该机连续无输入超过 300 秒，真机只观察到空闲时长；活跃路径由 tick_with 单测覆盖",
+    "只记录进程名与分钟级时长，不含窗口标题、按键、截图与完整 URL"
+  ]
+}

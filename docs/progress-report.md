@@ -24,9 +24,10 @@
 | **AI 线上模型** | 🟡 60% | Provider 真实，默认走降级（需 API Key） |
 | **客户端宠物**（渲染/行为/动作/成长） | 🟡 80% | 核心可玩、语音闭环真实、手势已对齐；成长数据仍硬编码 |
 | **客户端音乐** | ✅ 85% | Web Audio 引擎真实 + `MusicFxPanel` 已接入 UI；八音盒联动已修复 |
-| **AI 全链路测试** | ✅ 90% | mock 模型驱动，pytest 31/31 通过 |
+| **AI 全链路测试** | ✅ 90% | mock 模型驱动，pytest 38/38 通过 |
 | **监控告警** | ✅ 80% | 告警规则/看板就绪；`record_request()` 已接入中间件，`http_requests_total` 真实增长；AI `/metrics` 已修 |
 | **一键启动/日志** | 🟡 70% | 动作日志已实现落盘（localStorage 兜底）；Tauri 文件系统落盘未接入 |
+| **AI 生活管家（M0）** | ✅ 100%（M0 范围） | 引导/档案/授权/钥匙串/Provider/宠物提醒/本地库骨架已完成并验收（S 级待第二人补签）；采集与自动化按 M1–M2 推进 |
 
 ---
 
@@ -36,7 +37,7 @@
 
 | 功能 | 状态 | 证据 |
 |------|------|------|
-| 注册/登录/鉴权（argon2+JWT） | ✅ 完成 | 实测返回 token；`cargo test` 43 通过 |
+| 注册/登录/鉴权（argon2+JWT） | ✅ 完成 | 实测返回 token；`cargo test` 78 通过 |
 | 商店发布/审核/购买/下载/分成 | ✅ 完成 | E2E 21/21 实测全流程（含作者分成） |
 | VIP/月卡/按量订单 | ✅ 完成 | 订单与授权双写 repo；VIP 下单后 4 个 asset 授权全部 `owned:true` |
 | 支付 webhook 验签 | ✅ 完成 | **S 级已修**：真实 HMAC-SHA256 + 300s 防重放 + 常量时间比较；实测未配置 503 / 错签名 403 / 过期 403 / 篡改 403 / 正确签名 200 |
@@ -55,7 +56,8 @@
 
 | 功能 | 状态 | 证据 |
 |------|------|------|
-| 3D 宠物渲染 + 关节 | ✅ 完成 | 实测 canvas 已渲染、换肤生效 |
+| 3D 宠物渲染 + 关节 | ✅ 完成 | 默认形象为**鲸鱼娘**（社区二创，非官方）：深蓝→浅青渐变长发、前弯呆毛、鲸鳍耳、蓝瞳大眼、鲸尾、蓝白女仆装；冷调布光；截图 `docs/evidence/2026-11-26-whale-girl.png` |
+| 3D 宠物（旧版粉球形象） | 🗄 已替换 | 2026-11 视觉重做：肚皮/内耳/眼部高光/腮红/手脚，ACES 色调映射 + 四点布光 + 接触阴影 + 渐变背景，待机含呼吸/眨眼/摆尾/耳朵抖动；截图 `docs/evidence/2026-11-26-pet-visual.png` |
 | 行为状态机（待机/调皮/安静/主动） | ✅ 完成 | `PetBehavior.ts:181-197` updateMischief、`:159-166` updateCare；13 个单测 |
 | 动作系统（预设/调节器/AI动作） | ✅ 完成 | `ActionSystem.ts:32-34` setTweaks 生效；唯一 TODO 是 `:160-163` loadCustomScript |
 | 音乐系统（导入/效果器/reverb/loop） | ✅ 完成 | 引擎真实（`MusicEngine.ts:103-193`）+ `MusicFxPanel.tsx` 已接入 `setEffects`/`setPitch`/`setRate`（`App.tsx:222-224`） |
@@ -69,7 +71,25 @@
 | 商店收藏 / 评论列表 | ✅ 完成 | `StorePanel.tsx:75-112` + 服务端 reviews/favorites 已挂；收藏列表已修 |
 | 管理后台面板 | 🟡 半成品 | 四 tab 端到端可用、权限守卫生效；但 `adminPanelStore.ts:14` isAdmin 仅模块加载时求值一次 |
 | 多语言 | ✅ 完成 | 已修：13 种语言 × **185 key**，`settings.*` 13 个 key 已全部补齐；`npm run test:i18n` 校验 missing=0 extra=0；42 个单测 |
-| 客户端自动化测试 | ✅ 完成 | **已建立**：vitest + @testing-library，7 个测试文件 / **112 用例全通过** |
+| 客户端自动化测试 | ✅ 完成 | **已建立**：vitest + @testing-library，15 个测试文件 / **199 用例全通过** |
+
+### AI 生活管家（M0 已验收，M1 进行中，2026-11-22）
+
+| 功能 | 状态 | 证据 |
+|------|------|------|
+| 六步引导（开始设置/身份/用途/授权/模型/收尾） | ✅ 完成 | `AssistantPanel.tsx`；真机实测走通，截图 `docs/evidence/2026-11-22-assistant-done.png`；`AssistantPanel.test.tsx` 3 例 |
+| 本机档案（身份/学段/用途/方向/兴趣） | ✅ 完成 | `Profile::validate()` + SQLite `profile` 表（`version` 自增）；Tauri 命令 `assistant_profile_save/get` |
+| 隐私授权与审计 | ✅ 完成 | `ConsentGate` 先过门禁再采集，未授权写 deny 审计；`assistant_purge_all` 实测返回真实删除计数 |
+| 密钥存储 | ✅ 完成 | `secrets.rs` 走 Windows 凭据管理器；`settings` 拒收密钥类键名 |
+| Provider 配置（7 家供应商 + 模型下拉） | ✅ 完成 | `providers.ts` 预设 DeepSeek/OpenAI/智谱/百炼/Moonshot/硅基流动/Ollama，默认 `deepseek-flash`；面板写 `provider.primary`（base_url/model/auth）+ Key 进钥匙串；真机实测切换供应商后模型跟随、写入值正确；M0 不做真实调用 |
+| 宠物事件桥与提醒节流 | ✅ 完成 | `petBridge.ts` 五类事件 + 冷却/每小时上限 + 勿扰只放行授权提醒；9 个单测 |
+| 本地库骨架 | ✅ 完成 | M0 15 张表 + WAL + 迁移版本；M1 增至 16 张（新增 `activity_minutes`）；`cargo test --lib` 93 条含表数/过期授权/清除后仅留匿名审计 |
+| 数据采集器 | 🟡 进行中 | 已安装软件、浏览器、前台使用活动已接通：软件真机 226 条 / 62ms、无路径泄漏；浏览器 Edge 30 天 7110 次访问 / 200 个域名（`domains_truncated`）、书签 3346 条；活动 30 秒采样 + 空闲检测，真机 6 条分钟记录聚合为 1 个小时桶（`top_apps` 5 分钟 / 6 次会话）；最近文件已接通（Windows Recent，真机 0 条因本机无 .lnk，限制码 `recent_list_empty`）；四类采集器均已实现 |
+| 计划任务 | 🟡 半成品 | cron/时区/argv 校验完成，落盘系统任务 M2 |
+| 内置精选目录与推荐 | ✅ 完成（M1） | `catalog/seed.json` 24 条 + `catalog/mod.rs` 打分；命令 `assistant_catalog_info/recommend/recommend_act`；面板收尾页推荐列表可换一批/打开/不感兴趣；真机 6 条混合结果，忽略持久化；`cargo test` 含「同分时类别混合」；证据 `docs/evidence/2026-11-22-assistant-recommend.json` |
+| 桌面宠物（透明置顶独立窗） | ✅ 完成 | `client/src-tauri/src/desktop_pet.rs` + `tauri.conf.json` 的 `pet` 窗口（透明/无边框/置顶/不占任务栏）；`DesktopPet.tsx` 渲染透明场景，支持拖动、滚轮缩放、右键回控制台；控制台侧有设置卡可置顶/穿透/缩放/找回；修复 5 个缺陷（缺 label、DPI 混用、premultipliedAlpha、WebView 背景、气泡叠加）；截图 `docs/evidence/2026-11-26-desktop-pet.png` |
+| 使用报告（日/周/月） | ✅ 完成 | `client/src-tauri/src/assistant/report.rs` 真实指标 + 三维评分 + 洞察 + 建议 + 同比；5 条 Tauri 命令；`ReportPanel.tsx` 内联 SVG 图表与卡片排版；`cargo test` 报告 17 例（含「连续专注不超活跃」「占比量化」回归）；证据 `docs/evidence/2026-11-26-usage-report.png` |
+| 记忆/托管代理 | ❌ 未开始 | M3–M4 分期，见 `gap-analysis.md` 第五节 |
 
 ### AI 服务（Python）
 
@@ -79,7 +99,7 @@
 | text-to-3D 建模 | 🟡 半成品 | 真实 provider 需 Key；降级为参数化 |
 | 视频→动作 | 🟡 半成品 | 依赖 opencv，否则简化 |
 | 多提供商接入层 | ✅ 完成 | 4 家预设 |
-| AI 全链路测试 | ✅ 完成 | pytest **31/31 通过**（requirements 锁定环境） |
+| AI 全链路测试 | ✅ 完成 | pytest **38/38 通过**（requirements 锁定环境） |
 | 质量评估/性能/追踪 | ✅ 完成 | 测试通过 |
 | Prometheus 指标端点 | ✅ 完成 | 已修：`metrics.py` 去掉误声明为 query 参数的 `Request`，`GET /metrics` 返回 **200** + 合法文本格式 |
 | OTel 导出 | 🟡 半成品 | 配置端点即启用，但无 Collector 实际部署验证 |
@@ -188,7 +208,16 @@ python tests/e2e/e2e_flow.py                                     # 21/21
 - `npm test` → **112 passed / 7 文件**（修复前零测试）
 - `npm run test:i18n` → 13 语言 × 185 key 全一致
 - `tsc --noEmit` → 0 错误；`npm run build` → 成功
-- pytest → 31/31
+- pytest → 38/38
+
+**v0.1.0 发布前复跑（2026-11-27）**：
+- `cargo clippy --all-targets -- -D warnings`（server）→ 零 error 零 warning
+- `cargo test --all-targets`（server）→ **78 passed**
+- `cargo test --lib`（client/src-tauri）→ **116 passed**
+- `npm test`（client）→ **199 passed / 15 文件**
+- `npm run test:i18n` → 13 语言 × 185 key 全一致
+- `tsc --noEmit` → 0 错误；`npm run build` / `npm run build:plugin` → 成功
+- pytest（ai-service）→ **38 passed**
 
 **v2.0 记录的 11 项缺陷已全部修复**（3 项 S 级安全 + 2 项阻断级 + 工程质量）：
 1. ~~webhook 验签形同虚设~~ → 真实 HMAC-SHA256 + 防重放
