@@ -5,6 +5,59 @@
 <!-- 模板：从 acceptance.md 第 5 节复制，逐条填写后提交 -->
 
 ## 记录列表
+## [修复 PG 建表缺失导致注册静默失败、发布恒 401] · S 级 · 2026-11-27
+
+- 涉及模块：server（db / main / routes::auth / routes::store）、CI
+- 涉及文件/接口：
+  - server：`src/db.rs`（新增 `migrate()`）、`src/main.rs`（启动时迁移）、
+    `src/routes/auth.rs`（注册写库失败不再吞错）、`src/routes/store.rs`
+    （作者昵称回退）、`Dockerfile`（rust 1.82 → 1.85）
+  - 受影响接口：`POST /api/auth/register`、`POST /api/store`
+- 问题性质：**S 级**（数据持久化 + 鉴权状态一致性；曾导致 CI e2e 自 2026-11-22 起持续红）
+- 自查单结果：9/9 通过
+  - [x] 编译通过（`cargo check --all-targets` / `cargo clippy -- -D warnings` 零 warning）
+  - [x] 相关测试全部通过，且新功能有测试覆盖（新增 6 条回归测试）
+  - [x] 主流程手动实测通过（本地起 server + ai-service 实跑 e2e）
+  - [x] 异常输入不崩溃（迁移失败拒绝启动，而非带病运行）
+  - [x] 未引入新的安全风险（幂等迁移，无凭据变更）
+  - [x] 接口变更已同步（行为修正而非签名变更，`api-reference.md` 无需改）
+  - [x] 进度报告与实现记录已更新
+  - [x] 客户端可见文案已过三语检查（不适用：本次仅服务端改动）
+  - [x] 不产生新的未处理 TODO / 占位实现
+- 根因（三环相扣，任一环单独看都不像 bug）：
+  1. **仓库里从来没有执行 `migrations/*.sql` 的代码**。配了 `DATABASE_URL` 连上 PG 后
+     表根本不存在，`create_user` 失败，而注册处是 `let _ = repo.create_user(...)`，
+     错误被静默吞掉 → 返回 200 + token，但库里没有这个用户。
+  2. `login` 会回退内存 HashMap（注册时镜像了一份），所以**登录能过**；
+     而 `publish_item` 只查 repo，查不到直接 401 → **「登录成功但发布 401」**。
+  3. 发布失败后连锁：商品不可见 → 购买/下载/分成全空，最终 e2e 12 通过 2 失败。
+- 修复：
+  - `db.rs` 新增 `migrate()`，用 `include_str!` 内联两份脚本按序执行
+    （容器运行镜像只拷二进制，`migrations/` 不在镜像里，运行时读盘必然失败）；
+    内存模式空操作；**配了 PG 却迁移失败时拒绝启动**。
+  - `main.rs` 启动时执行迁移。
+  - `auth.rs` 注册写库失败返回 500，让问题在注册这一步暴露。
+  - `store.rs` 作者昵称改为 repo 优先、回退内存镜像，与 `login` 同一策略。
+  - `Dockerfile` 基础镜像 `rust:1.82-alpine` → `1.85-alpine`：
+    传递依赖 `cpufeatures v0.3.0` 需要 `edition2024`（Cargo 1.85 才稳定），
+    锁在 1.82 会让 `docker build` 必然失败（Deploy 工作流的 build 作业因此红）。
+- 编译：✅ `cargo clippy --all-targets -- -D warnings` → `Finished dev profile`，零 error 零 warning
+- 测试：✅ `cargo test --all-targets` → **84 passed; 0 failed**（基线 78，新增 6）
+  - 新增回归：`migration_sql_is_idempotent`（守住「每次启动重放脚本」这个前提）、
+    `migrate_is_noop_without_pool`、`author_name_prefers_repo` /
+    `author_name_falls_back_to_memory` / `author_name_rejects_when_both_sources_miss`
+- 实测证据：
+  - 本地起 `server`（内存模式）+ `ai-service`，跑 `tests/e2e/e2e_flow.py`：
+    **21 通过 / 0 失败**；修复前 CI 上为 **12 通过 / 2 失败**
+  - 关键断点转绿：`发布资产包 ✅`、`作者分成已记录 ✅`（修复前分别是 401 与 `count:0`）
+  - 连续跑两轮均 21/21，确认修复稳定而非偶发
+- 已知限制：本地无 Docker 守护进程、无 PostgreSQL，**PG 真库 round-trip 未能本机验证**；
+  迁移幂等性由文本断言 + 脚本本身的 `IF NOT EXISTS` / `ON CONFLICT` 保证，
+  最终由 CI 的 e2e（真 PG service container）验证
+- 结论：**通过**
+- 复核人（S 级）：**待第二人复核签字** —— 涉及数据持久化与鉴权一致性
+  - 复核人：____　日期：____
+
 ## [默认宠物形象改为鲸鱼娘（社区二创）] · A 级 · 2026-11-26
 
 - 涉及模块：client（Three.js 角色模型 + 默认皮肤 + 灯光）、docs

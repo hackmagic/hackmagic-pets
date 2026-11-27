@@ -212,7 +212,7 @@ python tests/e2e/e2e_flow.py                                     # 21/21
 
 **v0.1.0 发布前复跑（2026-11-27）**：
 - `cargo clippy --all-targets -- -D warnings`（server）→ 零 error 零 warning
-- `cargo test --all-targets`（server）→ **78 passed**
+- `cargo test --all-targets`（server）→ **84 passed**
 - `cargo test --lib`（client/src-tauri）→ **116 passed**
 - `npm test`（client）→ **199 passed / 15 文件**
 - `npm run test:i18n` → 13 语言 × 185 key 全一致

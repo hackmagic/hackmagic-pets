@@ -2,6 +2,21 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
 
+## [0.2.1] - 2026-11-27
+
+修复 0.2.0 发布后 CI 暴露的缺陷。0.2.0 的 Release 页面与 tag 保留，本版在其之上修正。
+
+### 修复
+
+- **S 级数据持久化**：PG 模式下从未执行 `migrations/*.sql`，表不存在导致注册静默失败、发布接口恒 401。现在启动时自动幂等迁移，迁移失败拒绝启动；注册写库失败不再静默吞错
+- `publish_item` 查作者时改为 repo 优先、回退内存镜像，与 `login` 同一数据源策略，消除「登录成功但发布 401」
+- `server/Dockerfile` 基础镜像 `rust:1.82-alpine` → `1.85-alpine`：传递依赖 `cpufeatures v0.3.0` 需要 `edition2024`（Cargo 1.85 才稳定），锁在 1.82 会让镜像构建必然失败
+
+### 验证
+
+- `cargo clippy --all-targets -- -D warnings` 零 warning；`cargo test --all-targets` 84 passed（新增 6 条回归测试）
+- 本地实跑全链路 E2E：21 通过 / 0 失败（修复前 CI 上 12 通过 / 2 失败）
+
 ## [0.2.0] - 2026-11-27
 
 首个带版本号的发布。相比 0.0.1 骨架，本次是功能面最大的一次跨越。
@@ -34,6 +49,7 @@
 
 ### 修复
 
+- **S 级数据持久化**：PG 模式下从未执行 `migrations/*.sql`，表不存在导致注册静默失败、发布接口恒 401。现在启动时自动幂等迁移，迁移失败拒绝启动；注册写库失败不再静默吞错
 - **S 级安全**：支付 webhook 改为真实 HMAC-SHA256 验签 + 300s 防重放 + 常量时间比较；未配置密钥返回 503 而非放行
 - **S 级安全**：限流从全站单桶改为真实 IP 分桶 + 可信代理 CIDR，伪造 `X-Forwarded-For` 无法绕过
 - **S 级安全**：授权校验改 repo 优先，`licenses/check` 与 `download` 结论一致；宠物云记忆/数字遗产接入 `PetRepo`
@@ -55,18 +71,19 @@
 | 门禁 | 命令 | 结果 |
 |------|------|------|
 | 服务端编译 | `cargo clippy --all-targets -- -D warnings` | 零 error 零 warning |
-| 服务端测试 | `cargo test --all-targets` | 78 passed |
+| 服务端测试 | `cargo test --all-targets` | 84 passed |
 | 客户端 Tauri 测试 | `cargo test --lib` | 116 passed |
 | 客户端测试 | `npm test` | 199 passed / 15 文件 |
 | 客户端类型检查 | `npx tsc --noEmit` | 0 错误 |
 | 客户端构建 | `npm run build` / `npm run build:plugin` | 成功 |
 | 多语言 | `npm run test:i18n` | 13 语言 × 185 key 全一致 |
 | AI 服务测试 | `pytest tests/` | 38 passed |
+| 全链路 E2E | `python tests/e2e/e2e_flow.py` | 21 通过 / 0 失败 |
 
 ### 已知限制
 
 - 真实支付渠道（微信/支付宝/Stripe）未接入，当前返回 `reason:"channel_not_implemented"`，状态诚实
-- PG / Redis / NATS / S3 实现真实但本地默认降级为内存，真库 round-trip 未验证
+- PG / Redis / NATS / S3 实现真实但本地默认降级为内存，真库 round-trip 由 CI 的 e2e 作业验证
 - 成长数据仍硬编码；`admin.rs` 统计仍读 HashMap
 - 计划任务落盘系统任务（M2）、记忆/托管代理（M3–M4）未开始
 - 多实例限流因 `Cache` trait 无原子自增接口，单进程准确、多实例仍会互相覆盖

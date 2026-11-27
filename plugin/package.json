@@ -1,6 +1,6 @@
 {
   "name": "dsh-hackmagic-pets",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "把 hackmagic-pets 的 3D AI 宠物接入 DeepSeek Harness：右下角浮动宠物窗、拖拽缩放、点击/双击互动、语音命令、音乐联动、动作日志，设置项并入 DSH 设置页。",
   "keywords": [
     "dsh",
