@@ -1,6 +1,6 @@
 [package]
 name = "hackmagic-pets-client"
-version = "0.1.0"
+version = "0.2.0"
 description = "AI 宠物桌面客户端（Tauri v2）"
 edition = "2021"
 
@@ -13,8 +13,20 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 本地库：bundled 编译自带 SQLite，不依赖系统库
+rusqlite = { version = "0.32", features = ["bundled"] }
+# 时间戳统一 ISO 8601（RFC 3339）
+time = { version = "0.3", features = ["formatting", "parsing", "local-offset"] }
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+
+# 系统钥匙串：Windows 凭据管理器；其他平台在代码中返回 unsupported
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+winreg = "0.52"
 
 [features]
 # 自定义 capability 配置可在此扩展
