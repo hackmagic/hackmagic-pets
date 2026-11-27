@@ -90,8 +90,15 @@ async fn register(
     };
 
     // 写入 repo（PG 或内存），repo 为唯一事实来源
+    //
+    // 历史缺陷：这里原为 `let _ = repo.create_user(&user).await;`，写入失败被静默吞掉，
+    // 于是「表不存在 / 磁盘满 / 唯一约束冲突」都会表现成「注册成功并返回 token」，
+    // 而后续任何鉴权接口因查不到用户而 401，排查成本极高。
+    // 现在失败即返回 500，让问题在注册这一步就暴露。
     if let Some(repo) = state.repo.as_ref() {
-        let _ = repo.create_user(&user).await;
+        repo.create_user(&user)
+            .await
+            .map_err(|e| ApiError::Internal(format!("创建用户失败: {e}")))?;
     }
     // 同时镜像到内存 HashMap：repo 之外的旧路由（/api/users/me、/api/admin/*）读的是
     // 这两个 HashMap，若不镜像，PG 模式下会「只有 repo 有数据」→ 404。

@@ -54,6 +54,20 @@ fn default_share() -> f64 {
     0.7
 }
 
+/// 解析发布者昵称：repo 优先，未命中回退内存镜像。
+///
+/// 抽成纯函数是为了能直接单测「两边取值的优先级」与「都查不到时的拒绝语义」，
+/// 不必起 HTTP 服务。`publish_item` 与 `login` 共用同一套数据源策略，
+/// 避免出现「登录能过、发布 401」的不一致。
+fn resolve_author_name(
+    repo_nickname: Option<String>,
+    memory_nickname: Option<String>,
+) -> ApiResult<String> {
+    repo_nickname
+        .or(memory_nickname)
+        .ok_or(ApiError::Unauthorized)
+}
+
 pub(crate) fn get_repo(state: &AppState) -> ApiResult<&crate::repo::Repo> {
     state.repo.as_deref().ok_or(ApiError::Internal("存储未初始化".to_string()))
 }
@@ -72,10 +86,20 @@ async fn publish_item(
     }
 
     let repo = get_repo(&state)?;
-    let user = repo
-        .find_user(&auth.id)
-        .await
-        .ok_or(ApiError::Unauthorized)?;
+    // 作者昵称来源与 login 保持同一策略：优先 repo，未命中回退内存镜像。
+    //
+    // 历史缺陷：这里原本只查 repo，查不到直接 401。而 login 会回退内存 HashMap，
+    // 于是「内存里有、repo 没有」的账号会出现「登录成功但发布 401」的诡异现象
+    // （历史上由 PG 建表缺失导致，CI e2e 因此长期红）。鉴权失败不应该表现为
+    // 数据源不一致，故补齐回退；两处都查不到才判定为未认证。
+    let repo_nickname = repo.find_user(&auth.id).await.map(|u| u.nickname);
+    let memory_nickname = state
+        .users
+        .lock()
+        .unwrap()
+        .get(&auth.id)
+        .map(|u| u.nickname.clone());
+    let author_name = resolve_author_name(repo_nickname, memory_nickname)?;
 
     let asset_type = parse_type(req.asset_type.as_deref().unwrap_or("pack"))?;
     let item = StoreItem {
@@ -83,7 +107,7 @@ async fn publish_item(
         name: req.name,
         asset_type,
         author_id: auth.id.clone(),
-        author_name: user.nickname,
+        author_name,
         price: req.price,
         description: req.description,
         pack_data: req.pack_data,
@@ -479,5 +503,29 @@ mod tests {
 
         let approved = item(StoreStatus::Approved, "author-1");
         assert!(is_visible(&approved, None));
+    }
+
+    /// 回归：repo 命中时优先用 repo 的昵称。
+    #[test]
+    fn author_name_prefers_repo() {
+        let got = resolve_author_name(Some("repo名字".into()), Some("内存名字".into())).unwrap();
+        assert_eq!(got, "repo名字");
+    }
+
+    /// 回归：repo 没有、内存有 → 回退内存而不是 401。
+    ///
+    /// 这是 CI e2e 长期红的直接原因：PG 建表缺失导致 repo 里查不到刚注册的
+    /// 用户，而 login 读内存能过，publish 只读 repo 就 401。
+    #[test]
+    fn author_name_falls_back_to_memory() {
+        let got = resolve_author_name(None, Some("内存名字".into())).unwrap();
+        assert_eq!(got, "内存名字");
+    }
+
+    /// 两边都查不到才是真的未认证。
+    #[test]
+    fn author_name_rejects_when_both_sources_miss() {
+        let err = resolve_author_name(None, None).unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized));
     }
 }

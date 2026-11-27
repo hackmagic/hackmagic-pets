@@ -57,6 +57,14 @@ async fn main() {
     // 初始化数据库（失败时降级内存模式）
     let database = db::Database::connect(&config.database_url, 10).await;
 
+    // 建表：连上 PG 却没建表会让所有写入静默失败、随后鉴权全线 401。
+    // 建表失败属于「带病启动」，直接拒绝启动暴露问题，而不是降级掩盖。
+    if let Err(e) = database.migrate().await {
+        tracing::error!("数据库迁移失败，拒绝启动: {e}");
+        eprintln!("数据库迁移失败，拒绝启动: {e}");
+        std::process::exit(1);
+    }
+
     let mut state = AppState::new_with_config(config.clone(), database).await;
 
     // 初始化缓存（Redis，失败降级内存）

@@ -1,5 +1,8 @@
 # ===== 构建阶段 =====
-FROM rust:1.82-alpine AS builder
+# 注：不能再用 rust:1.82 —— 传递依赖 cpufeatures v0.3.0 需要 edition2024，
+# 该特性在 Cargo 1.85 才稳定；锁在 1.82 会导致镜像构建必然失败。
+# 这里用 stable，并随 Cargo.lock 一起由 CI 的 rust-toolchain stable 保持一致。
+FROM rust:1.85-alpine AS builder
 WORKDIR /app
 
 # 依赖缓存（先拷贝 Cargo 文件）
