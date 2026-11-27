@@ -5,9 +5,13 @@
 # icu_* 要 1.86）。每次依赖漂移都会让镜像构建失败，而 CI 的 server 作业用
 # `rust-toolchain@stable` 却能过 —— 两边版本不一致，红绿灯也就不可信。
 #
-# 因此这里跟随 stable tag，与 CI 保持同一策略：依赖需要多新的编译器，就自动用多新的。
-# 需要可复现构建时，用 digest 固定镜像（FROM rust:stable-alpine@sha256:...）而不是小版本号。
-FROM rust:stable-alpine AS builder
+# 因此这里跟随官方 `rust:alpine` tag（= 最新 stable 的 Alpine 变体），与 CI 同一策略：
+# 依赖需要多新的编译器就自动用多新的。
+#
+# 注意官方镜像**没有** `stable-alpine` 这种写法，Alpine 变体的 tag 形如
+# `rust:alpine` / `rust:1.98-alpine` / `rust:1.98-alpine3.24`。
+# 需要可复现构建时用 digest 固定（FROM rust:alpine@sha256:...），而不是钉小版本号。
+FROM rust:alpine AS builder
 WORKDIR /app
 
 # 依赖缓存（先拷贝 Cargo 文件）
