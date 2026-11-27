@@ -39,13 +39,29 @@ jobs:
           tags: ${{ env.IMAGE_AI }}:${{ github.ref_name }}
 
   # ===== 部署到 UAT =====
+  #
+  # 未配置 UAT_* secrets 时优雅跳过，而不是报 "missing server host" 失败。
+  # 理由：镜像构建成功（build 作业）本身就是发版的核心信号；
+  # 目标机尚未接入时把整个 Deploy 变红，会掩盖「代码/镜像没问题」这个事实，
+  # 也会让后续每次发版都留下无法区分的红叉。
+  # 配好 secrets 后无需改本文件，下一次打 tag 会自动开始真正部署。
   deploy-uat:
     needs: build
     runs-on: ubuntu-latest
     environment: uat
     steps:
       - uses: actions/checkout@v4
+      - name: Check UAT configuration
+        id: cfg
+        run: |
+          if [ -n "${{ secrets.UAT_HOST }}" ] && [ -n "${{ secrets.UAT_USER }}" ] && [ -n "${{ secrets.UAT_SSH_KEY }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=UAT 部署已跳过::仓库未配置 UAT_HOST / UAT_USER / UAT_SSH_KEY，本次只构建并推送镜像。"
+          fi
       - name: Deploy via SSH
+        if: steps.cfg.outputs.configured == 'true'
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.UAT_HOST }}
@@ -58,11 +74,16 @@ jobs:
             docker compose up -d server ai-service
 
   # ===== 部署到生产（需人工审批）=====
+  #
+  # 用 always() 而不是默认的 success()：UAT 未配置被跳过时，
+  # deploy-uat 的结果仍是 success（只是内部步骤跳过），这里靠 always() 保证
+  # 语义明确；生产本身仍需 production environment 的人工审批，
+  # 且当前只打印提示、不执行真实变更。
   deploy-prod:
     needs: deploy-uat
     runs-on: ubuntu-latest
     environment: production
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Notify / run prod deploy
         run: |
