@@ -3,12 +3,24 @@
 
 -- 启用必要扩展
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";      -- gen_random_uuid
-CREATE EXTENSION IF NOT EXISTS "vector";        -- pgvector
+
+-- pgvector 是**可选**扩展：
+--   * 代码侧 `embedding` 列目前恒写 NULL（见 repo.rs:828，sqlx 无 vector 类型绑定），
+--     向量检索尚未接入，缺了它不影响任何现有功能；
+--   * CI 的 postgres:16 service container 与多数托管 PG 默认不装 pgvector，
+--     若在此处硬性 CREATE EXTENSION，建表会在第一句就失败，
+--     整个迁移被放弃 → 应用拒绝启动（CI e2e 曾因此全红）。
+-- 因此这里不装扩展，改为让下方 embedding 列/索引按扩展是否存在自动降级。
 
 -- ==================== 用户域 ====================
 CREATE TABLE IF NOT EXISTS users (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    email         VARCHAR(255) NOT NULL,
+    -- email 直接加 UNIQUE：repo.rs 用 `ON CONFLICT (email)` 做幂等写入，
+    -- 而 PG 要求该推断必须有「列上的」唯一约束/索引才算匹配。
+    -- 只建下面的 LOWER(email) 表达式索引**不满足**这个匹配条件
+    -- （会报 no unique or exclusion constraint matching the ON CONFLICT specification）。
+    -- 两者并存：本约束保证精确匹配可用，表达式索引继续兜住大小写不敏感的唯一性。
+    email         VARCHAR(255) NOT NULL UNIQUE,
     password_hash TEXT         NOT NULL,
     nickname      VARCHAR(64)  NOT NULL,
     role          VARCHAR(16)  NOT NULL DEFAULT 'user', -- user/admin
@@ -142,13 +154,34 @@ CREATE TABLE IF NOT EXISTS pet_memories (
     pet_id     UUID REFERENCES pet_profiles(id),
     memory_type VARCHAR(16) NOT NULL, -- fact/emotion/event
     content    TEXT NOT NULL,
-    embedding  vector(1536),          -- pgvector
     importance REAL NOT NULL DEFAULT 0.5,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_memories_user ON pet_memories (user_id);
-CREATE INDEX IF NOT EXISTS idx_memories_embedding ON pet_memories
-    USING hnsw (embedding vector_cosine_ops);
+
+-- embedding 列必须**始终存在**：repo.rs 的 INSERT 显式写了这一列（值恒为 NULL），
+-- 列不存在会导致 PG 模式下写记忆直接报错。
+-- 类型按是否装了 pgvector 分两档：
+--   * 有 pgvector → vector(1536) + HNSW 索引，将来可直接做向量检索；
+--   * 无 pgvector → real[]（PG 原生数组），保留同名列使 INSERT 继续可用，
+--     后续装好扩展后再迁移类型即可。
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'pet_memories' AND column_name = 'embedding') THEN
+        RAISE NOTICE '001: embedding 列已存在，跳过';
+        RETURN;
+    END IF;
+
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') THEN
+        ALTER TABLE pet_memories ADD COLUMN embedding vector(1536);
+        EXECUTE 'CREATE INDEX IF NOT EXISTS idx_memories_embedding
+                 ON pet_memories USING hnsw (embedding vector_cosine_ops)';
+    ELSE
+        ALTER TABLE pet_memories ADD COLUMN embedding real[];
+        RAISE NOTICE '001: pgvector 未安装，embedding 降级为 real[]（保持列存在）';
+    END IF;
+END $$;
 
 -- ==================== 系统/运维域 ====================
 CREATE TABLE IF NOT EXISTS audit_logs (

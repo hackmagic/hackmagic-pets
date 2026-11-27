@@ -376,7 +376,11 @@ impl UserRepo for PgRepo {
             UserRole::Admin => "admin",
         };
         sqlx::query(
-            "INSERT INTO users (id, email, password_hash, nickname, role) VALUES ($1,$2,$3,$4,$5)
+            // $1 显式转 uuid：模型里 id 是 String，sqlx 会按 TEXT 绑定，
+            // 而 users.id 是 UUID 列，PG 不做隐式转换 → 报
+            // `column "id" is of type uuid but expression is of type text`。
+            // 用 $1::uuid 让 PG 在服务端转换，比改模型类型影响面小得多。
+            "INSERT INTO users (id, email, password_hash, nickname, role) VALUES ($1::uuid,$2,$3,$4,$5)
              ON CONFLICT (email) DO NOTHING",
         )
         .bind(&user.id)
@@ -390,7 +394,7 @@ impl UserRepo for PgRepo {
     }
     async fn find_by_id(&self, id: &str) -> Option<User> {
         sqlx::query_as::<_, (String, String, String, String, String, i64)>(
-            "SELECT id, email, nickname, password_hash, role, created_at FROM users WHERE id = $1",
+            "SELECT id::text, email, nickname, password_hash, role, created_at FROM users WHERE id = $1::uuid",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -400,7 +404,7 @@ impl UserRepo for PgRepo {
     }
     async fn find_by_email(&self, email: &str) -> Option<User> {
         sqlx::query_as::<_, (String, String, String, String, String, i64)>(
-            "SELECT id, email, nickname, password_hash, role, created_at FROM users WHERE LOWER(email) = LOWER($1)",
+            "SELECT id::text, email, nickname, password_hash, role, created_at FROM users WHERE LOWER(email) = LOWER($1)",
         )
         .bind(email)
         .fetch_optional(&self.pool)
@@ -410,18 +414,21 @@ impl UserRepo for PgRepo {
     }
     async fn list(&self) -> Vec<User> {
         sqlx::query_as::<_, (String, String, String, String, String, i64)>(
-            "SELECT id, email, nickname, password_hash, role, created_at FROM users",
+            "SELECT id::text, email, nickname, password_hash, role, created_at FROM users",
         )
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询失败，降级为空结果: {e}");
+            Default::default()
+        })
         .into_iter()
         .map(user_from_row)
         .collect()
     }
     async fn upsert_admin(&self, user: &User) -> anyhow::Result<()> {
         sqlx::query(
-            "INSERT INTO users (id, email, password_hash, nickname, role) VALUES ($1,$2,$3,$4,'admin')
+            "INSERT INTO users (id, email, password_hash, nickname, role) VALUES ($1::uuid,$2,$3,$4,'admin')
              ON CONFLICT (email) DO UPDATE
              SET password_hash = EXCLUDED.password_hash,
                  nickname = EXCLUDED.nickname,
@@ -470,7 +477,7 @@ impl AssetRepo for PgRepo {
     }
     async fn find_by_id(&self, id: &str) -> Option<Asset> {
         sqlx::query_as::<_, (String, String, String, String, f64, String, i32)>(
-            "SELECT id, name, asset_type, author_id, price, storage_key, version FROM assets WHERE id = $1",
+            "SELECT id::text, name, asset_type, author_id::text, price::float8, storage_key, version FROM assets WHERE id = $1::uuid",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -480,11 +487,14 @@ impl AssetRepo for PgRepo {
     }
     async fn list(&self) -> Vec<Asset> {
         sqlx::query_as::<_, (String, String, String, String, f64, String, i32)>(
-            "SELECT id, name, asset_type, author_id, price, storage_key, version FROM assets",
+            "SELECT id::text, name, asset_type, author_id::text, price::float8, storage_key, version FROM assets",
         )
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询失败，降级为空结果: {e}");
+            Default::default()
+        })
         .into_iter()
         .map(asset_from_row)
         .collect()
@@ -495,19 +505,27 @@ impl AssetRepo for PgRepo {
 impl LicenseRepo for PgRepo {
     async fn create(&self, license: &License) -> anyhow::Result<()> {
         sqlx::query(
-            "INSERT INTO licenses (id, user_id, asset_id, granted_at, source) VALUES ($1,$2,$3,$4,'purchase') ON CONFLICT DO NOTHING",
+            // licenses.id 在模型层是 `lic_{user_id}_{asset_id}` 形式的**复合字符串**
+            // （内存实现靠它保证同一用户对同一资产只有一条授权），但表上是 UUID 列，
+            // 直接绑定会报 `invalid input syntax for type uuid`。
+            // 这里让 PG 自己生成行 id（DEFAULT gen_random_uuid()），
+            // 唯一性改由下面的 UNIQUE(user_id, asset_id) 约束保证 —— 语义等价，
+            // 且 lic_* 这个模型层 id 仍然保留在内存实现里，不影响任何读取路径。
+            // granted_at 是 TIMESTAMPTZ，模型里存 epoch 秒(i64)，用 to_timestamp 转换。
+            "INSERT INTO licenses (user_id, asset_id, granted_at, source)
+             VALUES ($1::uuid,$2::uuid,to_timestamp($3::double precision),'purchase')
+             ON CONFLICT (user_id, asset_id) DO NOTHING",
         )
-        .bind(&license.id)
         .bind(&license.user_id)
         .bind(&license.asset_id)
-        .bind(license.granted_at)
+        .bind(license.granted_at as f64)
         .execute(&self.pool)
         .await?;
         Ok(())
     }
     async fn has(&self, user_id: &str, asset_id: &str) -> bool {
         sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM licenses WHERE user_id = $1 AND asset_id = $2",
+            "SELECT COUNT(*) FROM licenses WHERE user_id = $1::uuid AND asset_id = $2::uuid",
         )
         .bind(user_id)
         .bind(asset_id)
@@ -518,12 +536,15 @@ impl LicenseRepo for PgRepo {
     }
     async fn by_user(&self, user_id: &str) -> Vec<License> {
         sqlx::query_as::<_, (String, String, String, i64)>(
-            "SELECT id, user_id, asset_id, granted_at FROM licenses WHERE user_id = $1",
+            "SELECT id::text, user_id::text, asset_id::text, granted_at FROM licenses WHERE user_id = $1::uuid",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询失败，降级为空结果: {e}");
+            Default::default()
+        })
         .into_iter()
         .map(|r| License {
             id: r.0,
@@ -535,7 +556,7 @@ impl LicenseRepo for PgRepo {
         .collect()
     }
     async fn revoke(&self, user_id: &str, asset_id: &str) -> anyhow::Result<()> {
-        sqlx::query("DELETE FROM licenses WHERE user_id = $1 AND asset_id = $2")
+        sqlx::query("DELETE FROM licenses WHERE user_id = $1::uuid AND asset_id = $2::uuid")
             .bind(user_id)
             .bind(asset_id)
             .execute(&self.pool)
@@ -573,8 +594,9 @@ fn order_from_row(r: (String, String, String, f64, String, i64)) -> Order {
 impl OrderRepo for PgRepo {
     async fn create(&self, order: &Order) -> anyhow::Result<()> {
         sqlx::query(
+            // id/user_id 是 UUID 列；order_no 是 VARCHAR，绑定前文 id 字符串本身
             "INSERT INTO orders (id, user_id, order_no, item_type, item_id, amount, status)
-             VALUES ($1,$2,$3,'asset',$4,$5,$6)",
+             VALUES ($1::uuid,$2::uuid,$3,'asset',$4,$5,$6)",
         )
         .bind(&order.id)
         .bind(&order.user_id)
@@ -588,7 +610,7 @@ impl OrderRepo for PgRepo {
     }
     async fn find_by_id(&self, id: &str) -> Option<Order> {
         sqlx::query_as::<_, (String, String, String, f64, String, i64)>(
-            "SELECT id, user_id, item_id, amount, status, created_at FROM orders WHERE id = $1",
+            "SELECT id::text, user_id::text, item_id, amount::float8, status, created_at FROM orders WHERE id = $1::uuid",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -598,18 +620,21 @@ impl OrderRepo for PgRepo {
     }
     async fn by_user(&self, user_id: &str) -> Vec<Order> {
         sqlx::query_as::<_, (String, String, String, f64, String, i64)>(
-            "SELECT id, user_id, item_id, amount, status, created_at FROM orders WHERE user_id = $1",
+            "SELECT id::text, user_id::text, item_id, amount::float8, status, created_at FROM orders WHERE user_id = $1::uuid",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询失败，降级为空结果: {e}");
+            Default::default()
+        })
         .into_iter()
         .map(order_from_row)
         .collect()
     }
     async fn update_status(&self, id: &str, status: OrderStatus) -> anyhow::Result<()> {
-        sqlx::query("UPDATE orders SET status = $2 WHERE id = $1")
+        sqlx::query("UPDATE orders SET status = $2 WHERE id = $1::uuid")
             .bind(id)
             .bind(order_status_str(&status))
             .execute(&self.pool)
@@ -649,8 +674,9 @@ fn store_from_row(r: (String, String, String, String, String, f64, f64, String, 
 impl StoreRepo for PgRepo {
     async fn create(&self, item: &StoreItem) -> anyhow::Result<()> {
         sqlx::query(
+            // id/author_id 是 UUID 列，显式转换（原因同 users.create）
             "INSERT INTO assets (id, name, asset_type, author_id, description, price, storage_key, status, share_ratio, metadata)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+             VALUES ($1::uuid,$2,$3,$4::uuid,$5,$6,$7,$8,$9,$10)",
         )
         .bind(&item.id)
         .bind(&item.name)
@@ -668,7 +694,7 @@ impl StoreRepo for PgRepo {
     }
     async fn find_by_id(&self, id: &str) -> Option<StoreItem> {
         sqlx::query_as::<_, (String, String, String, String, String, f64, f64, String, i32, f64)>(
-            "SELECT id, name, asset_type, author_id, description, price, share_ratio, status, sales, revenue FROM assets WHERE id = $1",
+            "SELECT id::text, name, asset_type, author_id::text, description, price::float8, share_ratio::float8, status, sales, revenue::float8 FROM assets WHERE id = $1::uuid",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -678,12 +704,15 @@ impl StoreRepo for PgRepo {
     }
     async fn by_author(&self, author_id: &str) -> Vec<StoreItem> {
         sqlx::query_as::<_, (String, String, String, String, String, f64, f64, String, i32, f64)>(
-            "SELECT id, name, asset_type, author_id, description, price, share_ratio, status, sales, revenue FROM assets WHERE author_id = $1",
+            "SELECT id::text, name, asset_type, author_id::text, description, price::float8, share_ratio::float8, status, sales, revenue::float8 FROM assets WHERE author_id = $1::uuid",
         )
         .bind(author_id)
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询失败，降级为空结果: {e}");
+            Default::default()
+        })
         .into_iter()
         .map(store_from_row)
         .collect()
@@ -691,35 +720,42 @@ impl StoreRepo for PgRepo {
     async fn approved(&self, asset_type: Option<&str>) -> Vec<StoreItem> {
         let query = if let Some(t) = asset_type {
             sqlx::query_as::<_, (String, String, String, String, String, f64, f64, String, i32, f64)>(
-                "SELECT id, name, asset_type, author_id, description, price, share_ratio, status, sales, revenue FROM assets WHERE status='approved' AND asset_type=$1",
+                "SELECT id::text, name, asset_type, author_id::text, description, price::float8, share_ratio::float8, status, sales, revenue::float8 FROM assets WHERE status='approved' AND asset_type=$1",
             )
             .bind(t)
             .fetch_all(&self.pool)
         } else {
             sqlx::query_as::<_, (String, String, String, String, String, f64, f64, String, i32, f64)>(
-                "SELECT id, name, asset_type, author_id, description, price, share_ratio, status, sales, revenue FROM assets WHERE status='approved'",
+                "SELECT id::text, name, asset_type, author_id::text, description, price::float8, share_ratio::float8, status, sales, revenue::float8 FROM assets WHERE status='approved'",
             )
             .fetch_all(&self.pool)
         };
-        query.await
-            .unwrap_or_default()
+        query
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!("PG 查询失败，降级为空结果: {e}");
+                Default::default()
+            })
             .into_iter()
             .map(store_from_row)
             .collect()
     }
     async fn pending(&self) -> Vec<StoreItem> {
         sqlx::query_as::<_, (String, String, String, String, String, f64, f64, String, i32, f64)>(
-            "SELECT id, name, asset_type, author_id, description, price, share_ratio, status, sales, revenue FROM assets WHERE status='pending'",
+            "SELECT id::text, name, asset_type, author_id::text, description, price::float8, share_ratio::float8, status, sales, revenue::float8 FROM assets WHERE status='pending'",
         )
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询失败，降级为空结果: {e}");
+            Default::default()
+        })
         .into_iter()
         .map(store_from_row)
         .collect()
     }
     async fn update_status(&self, id: &str, status: StoreStatus) -> anyhow::Result<()> {
-        sqlx::query("UPDATE assets SET status = $2 WHERE id = $1")
+        sqlx::query("UPDATE assets SET status = $2 WHERE id = $1::uuid")
             .bind(id)
             .bind(store_status_str(&status))
             .execute(&self.pool)
@@ -727,7 +763,7 @@ impl StoreRepo for PgRepo {
         Ok(())
     }
     async fn record_sale(&self, id: &str, revenue: f64) -> anyhow::Result<()> {
-        sqlx::query("UPDATE assets SET sales = sales + 1, revenue = revenue + $2 WHERE id = $1")
+        sqlx::query("UPDATE assets SET sales = sales + 1, revenue = revenue + $2 WHERE id = $1::uuid")
             .bind(id)
             .bind(revenue)
             .execute(&self.pool)
@@ -858,7 +894,10 @@ impl PetRepo for PgRepo {
         .bind(MAX_PET_MEMORIES as i64)
         .fetch_all(&self.pool)
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询失败，降级为空结果: {e}");
+            Default::default()
+        })
         .into_iter()
         .map(|r| PetMemory {
             id: r.0,
