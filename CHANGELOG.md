@@ -2,6 +2,89 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
 
+## [0.4.0] - 2026-12-01
+
+**宠物有了真实 3D 资产。** 本期把宠物的渲染层整体重做：抽出运行时接口，让几何体形象与
+glTF 骨骼模型可以互换；渲染帧率与逻辑步长解耦，待机功耗降到原来的一半；并首次接入
+真正的 `.glb` 鲸鱼娘（7 骨骼 / 7 个动作 clip / 平滑蒙皮）。客户端测试 199 → 318。
+
+### 新增
+
+**运行时抽象（PR-1）**
+- 新增 `PetRuntime` 接口，`PetScene` / `PetBehavior` / `ActionSystem` 不再直接持有 `PetModel`
+- 呼吸、朝向、垂直偏移提升为语义化接口，上层不再直接写 `group.scale`
+- 补 `playScript` / `stopByTypes` / `currentTrigger`，避免重构丢功能
+- 两套实现：`MeshPetRuntime`（几何体）、`GltfPetRuntime`（骨骼模型），可互换
+
+**glTF 骨骼模型管线（PR-2）**
+- 骨骼名归一化：覆盖 `ear_L` / `mixamorig:Head` / `tail_01` / `Arm-R` 等不规范命名（真机 7/7 全中）
+- 超限校验（面数 / 骨骼 / 材质 / 贴图），防 UGC 恶意资产
+- `AnimationMixer` + `crossFadeTo` 动作过渡；程序化关节偏移在 mixer 之后叠加
+- 异步升级：先渲染几何体，glb 就绪后无缝切换；加载失败自动降级
+- 真机加载 17.7ms，帧率无回退
+
+**鲸鱼娘 3D 资产**
+- `client/public/models/whale-girl.glb`：1.90 MB / 27988 面 / 7 骨骼 / 3 张贴图
+- **7 个动作 clip**：idle · dance · jump · spin · greet · alert · thinking，真机逐个验证可播
+- 高斯衰减平滑蒙皮权重（每顶点 2–3 骨骼影响），替代原先的刚性分区，关节不再有硬折痕
+- 程序化测试资产 `test-pet.glb`（4 KB），让运行时测试不依赖大文件
+
+**形象管线与卡通着色**
+- `PetBlueprint` 声明式蓝图 + 合批（27 件 → 16 draw call）
+- `MeshToonMaterial` + 三阶渐变贴图，亮度直方图从「像写实」转为「像卡通」
+- 相机 FOV 45 → 36，宠物画面占比 37% → 70%；ACES → Neutral 色调映射；PMREM 环境贴图
+
+**诊断工具（12 个脚本）**
+- 资产：`inspect-glb` / `inspect-fbx` / `make-test-glb`
+- 性能：`baseline-pet-perf` / `measure-runtime` / `measure-tiers` / `measure-contrast`
+- 视觉：`toon-diagnose` / `crop-pet` / `sample-reference`
+- 行为：`verify-actions` / `verify-gltf-runtime`
+
+### 性能
+
+- **渲染帧率节流（PR-0）**：逻辑 30Hz 固定步长与渲染解耦
+  - 待机 29.7 fps / 安静模式 8.0 fps / 交互 59.2 fps 三档真机实测
+  - 对照 60fps 常驻渲染，帧数下降 **49.7%**
+- **状态推送去抖**：store 推送降至 5Hz，且字段无变化时不写
+  - 调度换算 **-99.2%**；`petStore` 加浅比较兜底，调用方忘比较时仍能挡住无谓通知
+
+### 修复
+
+- 修正进度报告中「粉球几何形象已被替换」的错误记载：替换后的鲸鱼娘几何当时并不在仓库里，
+  那才是实际渲染的形象；本版已真正接入 glb 资产
+
+### 验证
+
+| 门禁 | 命令 | 结果 |
+|------|------|------|
+| 客户端类型检查 | `npx tsc --noEmit` | 0 错误 |
+| 客户端测试 | `npm test` | **318 passed / 23 文件**（原 199 / 15） |
+| 多语言 | `npm run test:i18n` | 13 语言 × 185 key 全一致 |
+| 服务端编译 | `cargo clippy --all-targets -- -D warnings` | 零 error 零 warning |
+| 服务端测试 | `cargo test --all-targets` | 87 passed |
+
+真机量化数据：
+
+| 指标 | 结果 |
+|------|------|
+| 待机 / 安静 / 交互帧率 | 29.7 / 8.0 / 59.2 fps |
+| 渲染帧数（对比常驻 60fps） | -49.7% |
+| store 调度换算 | -99.2% |
+| glb 加载耗时 | 120ms（whale-girl）/ 17.7ms（test-pet） |
+| 关节命中 | 7/7 |
+| 动作可播 | 7/7 |
+| draw call | 27 → 16 |
+
+### 已知限制
+
+- glb 资产需配 `VITE_PET_GLTF=/models/whale-girl.glb` 启用，未配置时降级几何体形象
+- 省电 UI 与 dpr 自适应待后续 PR-4
+- DRACO / KTX2 解码器与 Tauri CSP 的 `script-src 'self'` 冲突（内部用 `blob:` worker），
+  若后续启用压缩 glTF 应优先 meshopt
+
+详见 [docs/gltf-pipeline-framerate-plan.md](docs/gltf-pipeline-framerate-plan.md) 与
+[docs/acceptance-log.md](docs/acceptance-log.md)。
+
 ## [0.3.0] - 2026-11-27
 
 **PG 模式真正跑通。** CI 自 2026-11-22 起连续失败，根因是 PG 路径从未在真库上验证过；

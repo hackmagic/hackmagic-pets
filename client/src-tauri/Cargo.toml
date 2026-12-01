@@ -1,6 +1,6 @@
 [package]
 name = "hackmagic-pets-client"
-version = "0.3.0"
+version = "0.4.0"
 description = "AI 宠物桌面客户端（Tauri v2）"
 edition = "2021"
 
