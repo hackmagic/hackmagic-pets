@@ -5,6 +5,377 @@
 <!-- 模板：从 acceptance.md 第 5 节复制，逐条填写后提交 -->
 
 ## 记录列表
+## [鲸鱼娘 glTF 资产接入（Blender 绑骨 + 材质修复）] · A 级 · 2026-11-30
+
+> **补充：动作库扩展（同日追加）**
+>
+> 原来只有 1 个 `idle`，`dance`/`jump` 等预设动作在 glTF 模式下不可用。已在 Blender 会话中补齐 6 个 action，
+> 重新导出后 **7 个动作全部可播**：
+>
+> | clip | 时长 | 覆盖骨骼 | 设计 |
+> |------|------|---------|------|
+> | idle | 5.00s | 5 | 呼吸 + 头晃 + 摆尾 + 耳朵错相位 |
+> | dance | 2.00s | 7 | 左右摇摆 + 手臂交替 + 尾巴甩 |
+> | jump | 1.67s | 4 | 蓄力下压 → 跃起 → 落地缓冲（含缩放挤压） |
+> | spin | 1.25s | 2 | 绕 Y 轴 360° |
+> | greet | 1.42s | 4 | 左手抬起挥动 |
+> | alert | 0.58s | 5 | 抬头 + 耳朵竖起 + 尾巴紧摆 |
+> | thinking | 1.88s | 4 | 歪头 + 尾巴慢摆 |
+>
+> 导出用 `export_animation_mode=ACTIONS`（每个 action 独立成 clip）+ `export_frame_range=False`（用各 action 自身范围）。
+> 文件 1.78 → **1.90 MB**。
+>
+> 真机验证（`window.__petRuntime.playAction` 逐个调用）：**7/7 全部 `played: true` 且 `playing: true`**。
+> 截图 `docs/evidence/2026-11-30-whale-dance.png`（dance 中段，身体侧倾 + 头部偏转）。
+>
+> **补充：蒙皮质量改进（同日追加）**
+>
+> 原实现是**刚性分区权重**（每个顶点只受 1 根骨骼影响、权重恒为 1.0），
+> 实测 13563 个顶点单骨骼、关节处转动会看到硬折痕。
+>
+> 改为**高斯衰减平滑权重**：
+> - 每个顶点按「到各骨骼线段的距离」算权重，高斯衰减
+> - 主骨骼（原分区归属）加 1.1 的保底权重，保住分区语义不被距离冲掉
+> - 每顶点最多 3 根骨骼影响，按总和归一化
+> - 影响半径 = 角色高度 × 0.11（试过 0.18，手臂抬起会带到裙摆）
+>
+> 结果：单骨骼 13563 → **6320**，2-3 骨骼影响 **7570** 个顶点。
+> 40° 转头 + 35° 摆尾下颈部过渡平滑、无折痕（渲染验证见任务目录 renders）。
+> 7 个动作在项目内仍全部可播（`played: true` / `playing: true`）。
+> 截图 `docs/evidence/2026-11-30-whale-smooth-weights.png`。
+
+> 为支持这个验证，`PetScene` 的 DEV 探针新增了 `playAction` / `isPlaying` 两个方法
+> （只暴露这两个，不是整个 runtime）。
+
+
+
+- 涉及模块：client（资产 + 渲染）、外部 Blender 会话
+- 背景：用户提供 `DS panic.fbx/.blend/.c4d` + 4096² 贴图。原 fbx/glb **无骨骼、无动画、贴图未加载、5 万面超限**。通过 Blender MCP 在用户当前会话里完成绑骨、蒙皮、压面、修材质、导出。
+- 涉及文件/资产：
+  - **新增** `client/public/models/whale-girl.glb`（**1.78 MB**，27988 面，7 骨骼，1 clip）
+  - **新增** `client/scripts/inspect-glb.mjs`（glb 结构检查，对齐运行时阈值）
+  - **新增** `client/scripts/inspect-fbx.mjs`（FBX 二进制解析，含 7.5+ 的 64 位布局）
+  - 改动 `client/src/pet/PetScene.ts`：`tuneLightingForRuntime()`（按运行时类型分流光照/曝光）；新增 `lightBase` 字段
+- 自查单结果：9/9 通过
+  - [x] 编译通过（`npx tsc --noEmit` 零输出）
+  - [x] 测试全部通过（**23 files / 318 passed**）
+  - [x] 主流程实测通过（真机加载 + 截图 + 帧率复测）
+  - [x] 异常路径：加载失败/超限/缺关节均有降级与告警
+  - [x] 无新增安全风险（资产上屏前校验）
+  - [x] 接口未变
+  - [x] 进度报告已更新
+  - [x] i18n 未受影响
+  - [x] 无新增 TODO
+- 实测结果：
+
+  | 项 | 值 |
+  |---|---|
+  | 文件大小 | **1.78 MB**（原始导出 31.18 MB） |
+  | 三角面 | 49,982 → **27,988** |
+  | 骨骼 | 0 → **7**（`body/head/ear_l/ear_r/arm_l/arm_r/tail`，**全命中**） |
+  | 动画 | 0 → **1**（idle，5s，21 通道） |
+  | 贴图 | 3 张（albedo 2048² + normal 1024² + roughness 1024²） |
+  | 加载耗时 | **120 ms** |
+  | 帧率 | 30 / 8 / 60，无回退 |
+
+- **Blender 侧处理步骤**（全部在用户实时会话中完成，未保存 .blend）：
+  1. **贴图路径修复**：图片 filepath 指向 `//AI\tex\`，实际在 `tex\`，导致 `size=(0,0)`、导出为 250 字节占位图。改为绝对路径并 reload → 4096² 正常加载。
+  2. **建骨架**：7 根骨骼，命名对齐 `PetJoint` 契约。
+  3. **蒙皮**：自动权重会把裙摆和身体拉扯变形（实测），改用**按 Z 高度 + X 偏移的分区刚性权重**，各部位归属清晰（body 13269 / head 4434 / tail 2373 …），0 个未分配顶点。
+  4. **贴图降分辨率**：2048² / 1024²，JPEG q=88。
+  5. **减面**：Decimate 0.56 → 27988 面，权重保留。
+  6. **建 idle 动画**：呼吸缩放 + 头晃动 + 尾巴慢摆 + 耳朵错相位抖动，首尾帧对齐保证循环无缝。
+- **项目侧修的两个渲染 bug**：
+  1. **模型全黑**：`PetScene` 的光照是为 `MeshToonMaterial` 调的（环境光 0.35 / 环境贴图 0.45），而 glTF 是 `MeshStandardMaterial`（PBR），同样配置下**整体发黑**。新增 `tuneLightingForRuntime()` 按运行时类型分流。
+  2. **贴图颜色被遮蔽**：切换后调用了 `runtime.setSkin()`，而它的实现是「按材质亮度排序刷调色板纯色」——对带贴图的模型会**完全盖掉 baseColorTexture**，表现为「灰紫色、无细节」。glTF 不该走这套换肤逻辑，已移除该调用。
+- **同时修的材质问题**：Blender 的 `Specular IOR Level=1.0` 导出成 `specularColorFactor: 1.6`（超过 1），高光过曝冲淡固有色；roughness 贴图被塞进 `metallicRoughnessTexture` 的 G/B 通道导致误读。改为固定 `roughnessFactor: 0.65`、`specular: 0.8`。
+- 文档同步：✅ 本记录、`docs/progress-report.md`
+- 已知限制：
+  1. **模型是坐姿、双手举起**，不是 T-pose。骨骼按坐姿比例放置，做大幅四肢动作会穿模。要站立动画需美术重做姿态。
+  2. **7 根骨骼是刚性分区权重**，不是平滑蒙皮。关节处（颈部、肩部）转动幅度大时会看到硬转折。
+  3. 只有 1 个 `idle` clip。`dance`/`jump` 等预设动作在 glTF 模式下不可用（`playScript` 返回 false，属已知能力缺失）。
+  4. 减面后 27988 面，仍接近 30000 上限；再加部件需重新评估。
+  5. 法线贴图用 JPEG（q88），理论上会有轻微法线失真，当前尺寸下肉眼不可见。
+- 结论：**通过**
+- 复核人（仅 S 级）：不适用（A 级）
+
+## [glTF 骨骼模型运行时（PR-2 管线）] · A 级 · 2026-11-30
+
+- 涉及模块：client
+- 背景：用户选定路线 B（3D glTF）。本次只做**管线**——不依赖具体模型资产，用程序化生成的测试 glb 验证全链路。形象仍待美术产出。
+- 涉及文件/接口：
+  - **新增** `client/src/pet/runtime/GltfPetRuntime.ts`（`PetRuntime` 的 glTF 实现）
+  - **新增** `client/src/pet/runtime/jointMapping.ts`（骨骼名归一化）
+  - **新增** `client/src/pet/runtime/gltfValidation.ts`（超限校验 + 归一化）
+  - **新增** 测试：`jointMapping.test.ts`(13) + `gltfValidation.test.ts`(13)
+  - **新增** `client/scripts/make-test-glb.mjs`（程序化生成测试模型）
+  - **新增** `client/scripts/verify-gltf-runtime.mjs`（真机端到端验证）
+  - **新增** `client/public/models/test-pet.glb`（4KB，7 骨骼 + 1 clip）
+  - 改动 `client/src/pet/PetScene.ts`：`runtime`/`behavior` 改为可替换；新增 `tryUpgradeToGltf`（异步升级 + 失败降级）
+- 自查单结果：9/9 通过，0 项不适用
+  - [x] 编译通过（`npx tsc --noEmit` 零输出，`npm run build` 成功）
+  - [x] 相关测试全部通过（新增 26 例；全量 **318 通过 / 0 失败**）
+  - [x] 主流程手动实测通过（真机 `kind: "gltf"` 确认 + 帧率复测 + 截图）
+  - [x] 异常路径：加载失败降级、超限拒绝、缺失关节告警、dispose 释放，均有覆盖
+  - [x] 未引入新的安全风险（UGC 资产上屏前做面数/骨骼/材质/贴图校验）
+  - [x] 接口变更已同步（`PetRuntime` 接口未改，新增实现）
+  - [x] 进度报告已更新
+  - [x] 客户端可见文案已过三语检查（13 语言 185 keys 全 OK）
+  - [x] 不产生新的未处理 TODO
+- 编译：✅ `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 1.67s`
+- 测试：✅ **23 files / 318 passed / 0 failed**
+- 实测证据：
+  - **(a) 端到端**（`node scripts/verify-gltf-runtime.mjs`）：
+
+    | 检查项 | 结果 |
+    |--------|------|
+    | 加载 | ✅ `ok: true`，**17.7ms** |
+    | 校验 | ✅ 48 三角面 / 7 骨骼 / 1 材质 |
+    | 关节映射 | ✅ **7/7 全中**（含 `ear_L`、`mixamorig:Head`、`tail_01`、`Arm-R` 等不规范命名） |
+    | 归一化 | ✅ 高度 **1.55**、脚底 **0**（原始 1.6） |
+    | 动作 | ✅ `playAction("idle")` 成功；未知 clip 返回 false |
+    | 程序化偏移 | ✅ mixer 之后生效（head.quaternion.x = **0.247**，对应 0.5 rad） |
+    | dispose | ✅ 正常释放 |
+
+  - **(b) 整合进主流程**：带 `?gltf=` 启动后，`window.__petRuntime.kind === "gltf"`，确认几何体被替换；帧率无回退（待机 **29.7** / 安静 **8.0** / 交互 **59.3**）
+  - **(c) 视觉**：`docs/evidence/2026-11-30-gltf-runtime.png`（测试模型是胶囊体，属预期）
+- **实测抓到的 6 个缺陷**（全部是「单测通过但真机不通」的类型）：
+  1. **骨骼收集漏 6/7**：只按 `isBone` 遍历场景树，而 glTF 骨骼常只被 `skeleton.bones` 引用、不在场景树上。改为以 skeleton 为准 → 映射从 1/7 变 7/7。
+  2. **`mapping.mapped[obj.name]` 永远 miss**：映射表的键是归一化后的名（`mixamorigHead`），骨骼对象挂的是原始名（`mixamorig:Head`）。改为对每个骨骼名重新归一化。
+  3. **归一化不生效**：`computeBox` 对 SkinnedMesh 用原始顶点，忽略骨骼影响；且 matrixWorld 未刷新导致读到缩放前位置。改用 boundingBox + 强制刷新世界矩阵。
+  4. **骨骼数被重复计数**：同一骨架被多个 skinnedMesh 共享时逐 mesh 累加，7 个骨骼报成 14 个。改用 `Set` 去重。
+  5. **测试 fixture 的逆绑定矩阵写错**：`bufferViews[5]` 被后续整体偏移修正推到 448，与 joint 数据重叠，读到垃圾矩阵。fixture 本身的问题，但暴露了「IB 必须参与包围盒计算」。
+  6. **fixture 骨骼层级是孤儿节点**：只有 `Body` 可达，其余 5 个不在场景树（与缺陷 1 互为印证）。
+- 文档同步：✅ 本记录、`docs/progress-report.md`、`docs/gap-analysis.md`
+- 已知限制：
+  1. **无真实模型资产**。`client/public/models/test-pet.glb` 是程序化 fixture，仅验证管线。要看到鲸鱼娘需美术产出 glb 并配 `VITE_PET_GLTF`。
+  2. **默认不启用 glTF**（`resolveGltfUrl()` 返回 null）。有意为之：没有资产时默认开启会让每次启动发一次注定失败的请求。
+  3. **`playScript` 恒返回 false**：glTF 侧无法运行「任意关键帧脚本」，Studio 生成的动作在 glTF 模式下不可用。这是明确的能力缺失，不静默假装成功。
+  4. **`setSkin` 是按材质亮度排序套色**，不是按语义分区（glTF 模型没有 body/head/ear 的语义标签）。
+  5. **未做 LOD / 分档下载**。超限直接拒绝，不做降级采样。
+  6. DRACO/KTX2 未接入——CSP 的 `script-src 'self'` 不含 `blob:`，而两者都用 `new Worker(blob:)`，会被拦。当前用 meshopt（内嵌 wasm，无 worker）。
+- 结论：**通过**（管线部分）
+- 复核人（仅 S 级）：不适用（A 级）
+
+## [Q 版鲸鱼娘形象重绘（步骤 3 + 色板扩展）] · A 级 · 2026-11-30
+
+> ⚠️ **本条「结论：通过」已作废（2026-11-30 二次复核）**
+>
+> 用户评审后判定「**做得很难看**」，并提供了参考图 `deepseek-reference.png`（正面三视图 + 细节特写）。
+> 对照参考图后确认：本条实现的形象**不具备验收资格**，理由如下：
+>
+> 1. **造型上限问题**：参考图的核心信息是发丝缕分、蝴蝶结、蕾丝褶边、围裙上的鲸鱼刺绣、
+>    眼睛的多层高光——这些都是**绘制的细节**，用球体/圆锥拼装无法表达。
+>    4 次迭代（v1 兜帽状 → v2 露脸 → v3 超出预算 → v4 眼睛不可见）都卡在同一处，
+>    说明不是参数没调好，是**方案选错了**。
+> 2. **配色凭印象**：上一版头发用 `#1e3a6e`（近黑），而参考图实测是 `#3e5aa7`（中蓝），
+>    亮度差约 40%。这是「看着闷」的直接原因，已用 `scripts/sample-reference.mjs` 重新取色。
+> 3. **构图错误**：改造前相机 FOV 45 + 距离 4，宠物只占画面高度 **37%**（实测），
+>    远低于角色展示的 65~75% 区间。已修正。
+>
+> **状态变更**：`docs/progress-report.md` 中「3D 宠物渲染 + 关节」已由 ✅ 改回 🟡 半成品。
+> 渲染管线本身（材质/光照/帧率/合批）的成果保留，见下一条记录。
+>
+> **教训**（写入项目协作习惯）：
+> - 形象类需求**必须先拿到参考图再动手**，凭文字描述做造型会偏离到无法收敛；
+> - 涉及多参数耦合的几何（如「脸缩放了、眼睛坐标没跟着改」），
+>   参数必须由同一组常量推导，不能各处手写魔数；
+> - 验收「好看」这类主观指标时，自己跑通测试不等于达标，需要对照参考物。
+
+
+
+- 涉及模块：client
+- 背景：承接上一条「宠物形象管线」——部件蓝图与卡通着色已就位，本条把**形象本身**从粉球换成 Q 版鲸鱼娘。原验收记录描述的「裙摆花边 ×22、发箍 9 颗球」方案在 300×380 常驻窗口与 draw call 预算下不可行，改为「体块比例 + 明暗 + 少而准的轮廓」。
+- 涉及文件/接口：
+  - **新增** `client/src/pet/WhaleGirlBlueprint.ts`（Q 版蓝图 15 件 + 配色 + 蓝图选择开关）
+  - **新增** `client/src/pet/WhaleGirlBlueprint.test.ts`（18 例约束测试）
+  - 改动 `client/src/pet/PetModel.ts`：`PetPalette` 扩展 5 个可选键（hair/skin/dress/trim/glow），**前 5 键为对外契约保持不变**
+  - 改动 `client/src/pet/PetBlueprint.ts`：`PaletteKey` 扩展；新增 `colorHex` 支持部件级色值覆盖
+  - 改动 `client/src/pet/runtime/MeshPetRuntime.ts`：构造支持 `blueprint` 选项
+  - 改动 `client/src/pet/PetScene.ts`：默认使用鲸鱼娘蓝图 + 配色；`PET_BLUEPRINT=default` 可回退
+- 自查单结果：9/9 通过，0 项不适用
+  - [x] 编译通过（`npx tsc --noEmit` 零输出，`npm run build` 成功）
+  - [x] 相关测试全部通过，且新功能有测试覆盖（新增 18 例；全量 **286 通过 / 0 失败**）
+  - [x] 主流程手动实测通过（真机截图，见证据）
+  - [x] 异常输入不崩溃：蓝图约束有测试（未知关节/重复关节/悬空 parent/id 重复/非法几何参数）
+  - [x] 未引入新的安全风险（纯视觉）
+  - [x] 接口变更已同步（`PetPalette` 扩展向后兼容，旧 5 键皮肤仍可完整渲染）
+  - [x] 进度报告已更新
+  - [x] 客户端可见文案已过三语检查（`npm run test:i18n` → 13 语言 185 keys 全 OK）
+  - [x] 不产生新的未处理 TODO/占位
+- 编译：✅ `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 1.43s`
+- 测试：✅ `npx vitest run` → **21 files / 286 passed / 0 failed**
+- 实测证据：
+  - **(a) 形象达成**：`docs/evidence/2026-11-30-whale-girl-toon.png`（2× 放大）——深海蓝长发（后发 + 浅青发尾两段）、钴蓝鳍耳外张、头顶呆毛、大眼、白围裙、裙摆白边、右侧鲸尾（两片尾鳍）
+  - **(b) 卡通质感保持**：亮度直方图两个主导档合计 **65.8%**，判定「像卡通」
+  - **(c) 帧率无回退**：待机 **29.7** / 安静 **8.0** / 交互 **59.9** fps，与 PR-0/PR-1 一致
+  - **(d) draw call 受控**：蓝图 15 个 mesh（原粉球 9 个），仍在 16 的预算内；测试中断言 `length <= 16`
+- **迭代过程中修正的三处几何错误**（都是「看图才发现」的，静态检查抓不到）：
+  1. **后发做成兜帽**：最初用「半径大于头的整球」包住头，结果脸被埋住。改为后移 0.11 + Z 轴压到 0.78，让前半球缩进头内部。
+  2. **呆毛被头发吞掉**：位置 `y=0.28` 在头发球内部（球顶约 0.39），完全不可见。抬到 `0.42` 才露出来。
+  3. **鲸尾被躯干遮住**：原 `z=-0.3` 在身后，相机看不到。前移到 `z=0.02` 并从右侧绕出。
+- 文档同步：✅ 本记录、`docs/progress-report.md`、`docs/gap-analysis.md`
+- 已知限制：
+  1. **眼睛是纯深色球，没有瞳仁/高光**。原方案的多层眼（眼白+虹膜+瞳孔+双层高光）需要 5 个部件/只眼 = 10 个 draw call，超出预算。当前靠 toon 明暗表现，远看可读、近看无神。若要补，应走**贴图**而非几何（步骤 4 的范围）。
+  2. **呆毛偏细**，因为孤立细圆锥在 200px 高度上再粗就会有「角」的观感。属于该方案的固有取舍。
+  3. **切换皮肤只改颜色不改形状**。`setSkin` 改调色板，但蓝图在 `PetScene` 构造时固定，换形象需要重建场景图。多宠物切换目前仍是「同一形状 × 不同配色」。
+  4. 发尾浅青用 `colorHex` 写死，不随皮肤变——这是有意为之（形象特征而非皮肤槽位），但意味着换配色时发尾永远是浅青。
+- 结论：**通过**
+- 复核人（仅 S 级）：不适用（A 级）
+
+## [宠物形象管线：部件蓝图 + 卡通着色（PR-2 替代方案）] · A 级 · 2026-11-30
+
+- 涉及模块：client
+- 背景：原清单的 PR-2（glTF 管线）卡在**模型资产缺失**——经核查，仓库任何分支都没有 `.glb`/`.gltf`，`client/public/models/` 为空，2026-11-26 声称的鲸鱼娘几何从未提交。经讨论选定「路线 1：程序化重绘」，因此本次改做两件事：**部件蓝图（为形象重做铺路）+ 卡通着色（性价比最高的观感提升）**。
+- 涉及文件/接口：
+  - **新增** `client/src/pet/PetBlueprint.ts`（声明式部件蓝图 + 几何工厂）
+  - **新增** `client/src/pet/PetMaterial.ts`（卡通材质/渐变贴图/回退开关）
+  - **新增** `client/src/pet/PetMaterial.test.ts`（11 例）
+  - **新增** `client/scripts/toon-diagnose.mjs`（PNG 解码 + 亮度直方图，判断卡通是否真生效）
+  - **新增** `client/scripts/crop-pet.mjs`、`pixel-histogram.mjs`（视觉取证）
+  - 改动 `client/src/pet/PetModel.ts`：`buildBody()` 从 50 行硬编码改为按蓝图组装；材质走 `createPetMaterial`
+  - 改动 `client/src/pet/PetScene.ts`：`addLights()` 拆为 `addToonLights` / `addRealisticLights`；`tuneLights()` 卡通分支跳过补光/轮廓光；toneMapping 随模式切换
+- 自查单结果：9/9 通过，0 项不适用
+  - [x] 编译通过（`npx tsc --noEmit` 零输出，`npm run build` 成功）
+  - [x] 相关测试全部通过，且新功能有测试覆盖（新增 11 例；全量 **268 通过 / 0 失败**）
+  - [x] 主流程手动实测通过（真机截图 + 亮度直方图量化 + 三档帧率复测）
+  - [x] 异常输入不崩溃：`PET_TOON=off` 回退路径有单测覆盖
+  - [x] 未引入新的安全风险（纯渲染层，无网络/存储）
+  - [x] 接口变更已同步 `api-reference.md`（不适用：不改 HTTP 接口）
+  - [x] 进度报告与实现记录已更新
+  - [x] 客户端可见文案已过三语检查（`npm run test:i18n` → 13 语言 185 keys 全 OK）
+  - [x] 不产生新的未处理 TODO/占位
+- 编译：✅ `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 1.50s`
+- 测试：✅ `npx vitest run` → **20 files / 268 passed / 0 failed**
+- 实测证据：
+  - **(a) 步骤 1「部件工厂」结构零变化**：重构前后各导出一份场景图结构快照（mesh 类型/几何参数/位置/旋转/缩放/材质色，共 302 行 JSON），`diff` **完全一致**。这是比截图更硬的等价性证明——待机动画会让任意两帧像素不同，只有结构快照才能证明「视觉必然一致」。
+  - **(b) 步骤 2「卡通着色」量化判据**（`node scripts/toon-diagnose.mjs`，解码 CDP 截图统计宠物像素亮度直方图）：
+
+    | 指标 | 改造前（标准材质） | 换材质但布光未改 | 换材质 + 改正布光 |
+    |------|------------------|----------------|-----------------|
+    | 不同亮度值个数 | 104 | 104 | **67** |
+    | 主导亮度档（>2%） | 7 | 7 | **4** |
+    | 判定 | 像写实（连续分布） | 像写实 | **像卡通（集中在少数几档）** |
+
+  - **(c) 关键发现：只换材质不会生效**。第一轮换完材质后亮度直方图仍是 104 个值，说明台阶没出来。根因是**四盏灯各自量化一次再叠加**，把三阶台阶平均回了连续过渡。改为「单主光 2.2 + 环境光 0.55」后台阶才出现。这条已写进 `addToonLights()` 的注释，避免后人再踩。
+  - **(d) 帧率无回退**（`node scripts/measure-tiers.mjs`）：待机 **30.0** / 安静 **8.0** / 交互 **60.5** fps，与 PR-0、PR-1 一致；draw call 数不变（仍是 9 个 mesh，材质替换不增加批次）。
+  - **(e) 视觉**：`docs/evidence/2026-11-30-toon-crop.png`（放大 2× 的宠物区域，可见硬边明暗台阶）
+- 文档同步：✅ 本记录、`docs/progress-report.md`、`docs/gap-analysis.md`
+- 已知限制：
+  1. **未做描边**。传统做法是复制模型反法线或上 `OutlinePass`，前者 draw call 翻倍、后者多一个全屏 pass。300×380 常驻窗不接受，靠 toon 硬边本身提供轮廓感。真描边需在 PR-4 的性能预算里单独评估。
+  2. 卡通分支下 `fill`/`rim` 两盏灯强度恒为 0，`tuneLights` 只调主光。这意味着**情绪对氛围的影响变弱**（原本困倦会压暗主光并调轮廓光）。这是为保证台阶干净做的取舍。
+  3. `PET_TOON=off` 回退会同时还原材质、布光、toneMapping 三处，回退粒度是整体的，不支持只回退其中一项。
+  4. 形象本身**仍是粉球**——本次是「管线」而非「形象」，Q 版鲸鱼娘重绘是后续步骤 3/4/5。
+- 结论：**通过**
+- 复核人（仅 S 级）：不适用（A 级）
+
+## [宠物运行时抽象 PetRuntime（PR-1）] · A 级 · 2026-11-30
+
+- 涉及模块：client
+- 涉及文件/接口：
+  - **新增** `client/src/pet/runtime/PetRuntime.ts`（接口定义：姿态/呼吸/朝向/表情/皮肤/待机微动/动作/生命周期）
+  - **新增** `client/src/pet/runtime/MeshPetRuntime.ts`（几何体实现，包裹 `PetModel` + `ActionSystem`）
+  - **新增** `client/src/pet/runtime/MeshPetRuntime.test.ts`（23 例契约测试）
+  - **新增** `client/scripts/verify-actions.mjs`（真机动作链路验证）
+  - 改动 `client/src/pet/PetBehavior.ts`：构造参数 `PetModel` → `PetRuntime`；26 处 `setJointRotation(JointId.X)` → `setJointRotation("x")`；3 处 `pet.group.scale.set(...)` → `pet.setBreathScale(...)`
+  - 改动 `client/src/pet/PetScene.ts`：字段 `pet`/`actions` 合并为 `runtime`；`addRotationY`/`getRotationY`/`getVerticalOffset`/`setIdleMotion`/`isPlaying`/`playAction`/`playScript`/`stopByTypes` 全部走接口；新增 `setTweaks()` 转发
+  - 改动 `client/src/App.tsx`、`client/src/plugin/PetWindow.tsx`：`scene.actions.playById` → `scene.runtime.playAction`
+  - 改动 `client/src/pet/PetBehavior.test.ts`、`PetScene.bubble.test.ts`：跟随新链路
+- 自查单结果：9/9 通过，0 项不适用
+  - [x] 编译通过（`npx tsc --noEmit` 零输出，`npm run build` 成功）
+  - [x] 相关测试全部通过，且新功能有测试覆盖（新增 23 例契约测试；全量 257 通过 / 0 失败）
+  - [x] 主流程手动实测通过（真机三档帧率复测 + 交互链路验证 + 截图比对，见证据）
+  - [x] 异常输入不崩溃：未知关节 / 未知动作 id / 非法脚本 / 非法表情均返回 false 或静默忽略，有单测覆盖
+  - [x] 未引入新的安全风险（纯客户端内部重构，无新增网络/存储/权限）
+  - [x] 接口变更已同步 `api-reference.md`（不适用：不改 HTTP 接口，仅客户端内部类型）
+  - [x] 进度报告与实现记录已更新
+  - [x] 客户端可见文案已过三语检查（`npm run test:i18n` → 13 语言 185 keys，missing=0 extra=0）
+  - [x] 不产生新的未处理 TODO/占位
+- **本次修正了上一轮评审中发现的清单缺陷**（见「宠物渲染帧率节流」条目的已知限制与本次说明）：
+  1. 原改造清单只说要改 `PetScene`，**漏了 `PetBehavior`**——它有 26 处直接操纵关节、3 处直接写 `pet.group.scale`。本次一并纳入，并把「呼吸」提升为接口契约 `setBreathScale()`，而不是向上暴露 `group`。
+  2. 原清单的 `PetRuntime` 接口**没有 `group`/`root` 写入口**，但 `PetBehavior` 的呼吸逻辑依赖它们；只补接口不补这条链，A3 接 glTF 时会编译不过。本次用 `setBreathScale` + `getRotationY`/`addRotationY`/`getVerticalOffset` 三个语义化方法替代节点直写。
+  3. 原清单接口缺 `playScript`（AI/Studio 生成的内联动作无预设 id）、`stopByTypes`（命令中断策略）、`currentTrigger`，本次补齐，避免重构中丢功能。
+- 编译：✅ `npx tsc --noEmit` → 零输出；`npm run build` → `✓ built in 1.51s`
+- 测试：✅ `npx vitest run` → **19 files / 257 passed / 0 failed**（PR-0 后为 18 files / 234 passed，新增 1 file / 23 例）
+- 实测证据：
+  - **(a) 行为无回退（关键验收项）**：重构目标是「视觉与时序逐字节一致」。真机三档复测与 PR-0 完全对齐：
+
+    | 档位 | 实测渲染 fps | 实测逻辑 Hz | 状态推送/s |
+    |------|-------------|------------|-------------|
+    | 待机 | **30.0** | 30.0 | 4.25 |
+    | 安静模式 | **8.0** | 30.2 | 4.50 |
+    | 交互后 2s | **59.9** | 30.0 | 4.00 |
+
+  - **(b) 交互链路真机验证**（`node scripts/verify-actions.mjs`）：单击宠物 → 气泡数 1 ✅、`petState` 发生变化 ✅、循环持续渲染（`frames` 2983 / `logicSteps` 2878 持续增长）✅
+  - **(c) 视觉比对**：`docs/evidence/2026-11-30-pr1-petruntime.png` 与 PR-0 的 `docs/evidence/2026-11-30-pet-framerate-after.png` 逐像素肉眼一致（同一姿态、同一布光、同一接触阴影）
+- 文档同步：✅ `docs/acceptance-log.md`（本记录）、`docs/gap-analysis.md`（补充宠物形象缺口）
+- 已知限制：
+  1. `MeshPetRuntime.setExpression` 的 `weight` 参数被忽略——几何体实现没有 morph target，无法做权重混合。参数保留在签名里是为了 glTF 实现能复用同一套调用，已在代码注释中标注。
+  2. `stopAction(fade)` 的 `fade` 同样被忽略（几何体无交叉淡出）。glTF 实现会用 `crossFadeTo`。
+  3. `PetScene.setTweaks` 用了 `"setTweaks" in rt` 的运行期特性检测，而不是把它放进 `PetRuntime` 接口。原因：调节器是几何体模型特有的「幅度/速度」概念，glTF 侧对应的是 clip 的 `timeScale`，语义不同，强行统一进接口会变成空实现。待 PR-2 定义 glTF 的等价语义后再决定是否提接口。
+  4. `PetBehavior` 的关节名从枚举改成字符串字面量，`PetModel.JointId` 枚举仍被 `PetScene.playGenerated` 之外的代码使用；两套取值的同步靠 `JOINT_MAP` 查表兜底（未知关节静默忽略），但**没有编译期约束**——若将来任一侧改值，需要靠测试发现。
+- 结论：**通过**
+- 复核人（仅 S 级）：不适用（A 级）
+
+## [宠物渲染帧率节流 + 状态推送去抖（PR-0）] · A 级 · 2026-11-30
+
+- 涉及模块：client
+- 涉及文件/接口：
+  - **新增** `client/src/pet/Scheduler.ts`（固定步长 + 渲染限流 + 分档判定，零 THREE/DOM 依赖）
+  - **新增** `client/src/pet/PetStats.ts`（运行时计数，DEV 下挂 `window.__petStats`）
+  - **新增** `client/src/pet/Scheduler.test.ts`（20 例）、`client/src/pet/PetScene.scheduler.test.ts`（9 例）、`client/src/store/petStore.test.ts`（6 例）
+  - **新增** `client/scripts/baseline-pet-perf.mjs`、`measure-runtime.mjs`、`measure-tiers.mjs`、`measure-contrast.mjs`、`inspect-page.mjs`（实测脚本）
+  - 改动 `client/src/pet/PetScene.ts`：拆 `loop()` → `frame`（箭头函数属性）+ `stepLogic()` + `fpsContext()` + `markInteract()`；新增 `setPowerMode`/`setPaused`/`getFps`；`mount()` 接 `visibilitychange`
+  - 改动 `client/src/store/petStore.ts`：`setPetState` 增加 `shallowEqualPetState` 浅比较，无变化返回原 state；DEV 下暴露 `window.__petStore`
+- 自查单结果：9/9 通过，0 项不适用
+  - [x] 编译通过（`npx tsc --noEmit` 零输出，`npm run build` 成功）
+  - [x] 相关测试全部通过，且新功能有测试覆盖（新增 35 例；全量 234 通过 / 0 失败）
+  - [x] 主流程手动实测通过（真机 CDP 实测三档帧率 + 对照实验，见证据）
+  - [x] 异常输入不崩溃：暂停档 / 后台标签 / dt 巨值钳制 / dispose 后迟到帧，均有单测覆盖
+  - [x] 未引入新的安全风险（无硬编码密钥；`window.__petStats` 与 `window.__petStore` 均仅在 `import.meta.env.DEV` 下挂载，生产包不暴露）
+  - [x] 接口变更已同步 `api-reference.md`（不适用：本次不改 HTTP 接口，仅客户端内部调度）
+  - [x] 进度报告与实现记录已更新（`progress-report.md` 宠物行补充帧率节流证据）
+  - [x] 客户端可见文案已过三语检查（`npm run test:i18n` → 13 语言 185 keys，missing=0 extra=0，全部 OK）
+  - [x] 不产生新的未处理 TODO/占位（无新增 TODO；分层策略的 P1-P3 已在「已知限制」登记）
+- 编译：✅ `npx tsc --noEmit` → 零输出退出 0；`npm run build` → `✓ 140 modules transformed / built in 1.48s`
+- 测试：✅ `npx vitest run` → **18 files / 234 passed / 0 failed**（基线 15 files / 199 passed，新增 3 files / 35 例）
+- 实测证据：
+  - **(a) 三档帧率真机实测**（`node scripts/measure-tiers.mjs`，Chrome 131 headless + CDP，采样窗口内 `renderer.render()` 真实调用次数）：
+
+    | 档位 | 实测渲染 fps | 实测逻辑 Hz | 实测状态推送/s | 目标 fps |
+    |------|-------------|------------|---------------|----------|
+    | 待机（默认） | **29.7** | 30.0 | 4.25 | 30 |
+    | 安静模式 | **8.0** | 30.0 | 4.25 | 8 |
+    | 交互后 2s 内 | **59.2** | 29.9 | 4.66 | 60 |
+
+  - **(b) 同环境对照实验**（`node scripts/measure-contrast.mjs`，模拟改造前「永远满帧」）：
+    - 改造后：渲染 **29.7 fps**、逻辑 30Hz、store 通知 4.5/s
+    - 改造前等价（锁 60fps）：渲染 **59.0 fps**、逻辑 30Hz、store 通知 4.25/s
+    - **渲染帧数下降 49.7%**，逻辑频率不变，验证「逻辑与渲染解耦」成立
+    - 局限说明：这是同环境对照，非旧代码直接实测（旧版无 `__petStats` 埋点）
+  - **(c) 调度形状基线**（`node scripts/baseline-pet-perf.mjs`，2s 窗口换算）：
+
+    | 指标 | 改造前 | 改造后 | 降幅 |
+    |------|--------|--------|------|
+    | 逻辑步进/秒 | 120 | 60 | 50.0% |
+    | store 写入/秒 | 120 | 1 | 99.2% |
+    | store 新对象分配/秒 | 120 | 1 | 99.2% |
+    | render 调用/秒 | 120 | 60 | 50.0% |
+
+  - **(d) 视觉无回退**：`docs/evidence/2026-11-30-pet-framerate-after.png`（改造后主窗截图，宠物正常渲染、待机姿态、四点布光、接触阴影与改前一致）
+- **真机实测抓到的缺陷（单测无法覆盖）**：
+  1. `private frame(now)` 写成普通方法后 `requestAnimationFrame(this.frame)` 丢 `this`，第二帧抛 `Cannot read properties of undefined`，表现为「第一帧画完就冻住」。已改为箭头函数属性，并补回归用例「frame 可直接传递给 rAF 而不丢 this」。
+  2. `PetStats` 用 `import.meta.env?.DEV` 可选链导致 Vite 静态替换失效，`__petStats` 永不挂载。已改为直接访问 `import.meta.env.DEV`。
+  - 说明：这两条都是 jsdom 单测「全绿」但真机为空的条件，印证了步骤 4 真机实测的必要性。
+- 文档同步：✅ `docs/progress-report.md`（宠物渲染行补帧率节流与证据）、本记录
+- 已知限制（不阻塞本次验收，登记供后续 PR）：
+  1. 本次只落 PR-0（B1 循环 + B3 去抖 + B5 埋点），清单里的 **B2 省电 UI / B4 dpr 自适应 / 性能面板** 未做——`setPowerMode` 与 `getFps()` 已就位可直连 UI，但尚未接设置面板。
+  2. `skippedRenders` 在暂停档不累加（暂停语义下「跳过」无意义），如需统计暂停时长另加字段。
+  3. 低端机 `antialias` 按窗口面积判定未做：`WebGLRenderer` 构造后不可改，需在 `PetScene` 构造期决策，留待 PR-4。
+  4. headless 环境下 rAF 无垂直同步（实测跑到 228fps），故帧率只能由循环自记账测量；桌面真机（WebView2）的实际 GPU 占用仍需人工在任务管理器采集，本记录未含该项。
+- 结论：**通过**（编译/测试/i18n/真机三档实测/对照实验/视觉证据全部通过）
+- 复核人（仅 S 级）：不适用（A 级，客户端渲染调度，不涉及资损/安全/数据持久化）
+
 ## [PG 全链路类型适配：CI 四作业首次全绿] · S 级 · 2026-11-27
 
 - 涉及模块：server（repo / migrations / db）、CI
@@ -114,6 +485,14 @@
 - 真机复验（Tauri dev + WebView2 CDP，宠物窗 `DAD3722C36EA76B3D29791D6DCAE589C`）：
   - 截图可见：深蓝→浅青渐变长发、头顶前弯呆毛、弧形蕾丝发箍带花边与蝴蝶结、蓝瞳大眼带双层高光、腮红、白围裙、裙摆花边、白袜与深蓝玛丽珍鞋、**鲸尾从右侧露出**
   - 几何实测（`__petDebug.bounds()`）：`body` x ∈ [-0.445, 0.445]，`tail` x ∈ [0.02, 0.623] —— 尾巴确实超出身体轮廓，正面可见
+
+- ⚠️ **2026-11-30 更正声明（本条记录的部分结论撤回）**：
+  经复核（`git branch -a` 仅有 `main`；`git log --all --diff-filter=A -- "*.glb" "*.gltf"` 零命中；所有分支的 `PetModel.ts` 均为 **318 行**且仅含 7 个基础几何体），上文中「**重写** `client/src/pet/PetModel.ts`……深蓝→浅青渐变长发、鲸鳍耳、白围裙、裙摆花边」一节**与仓库实际代码不符，现予撤回**。
+  - 事实：提交 `b52ea0a` 对 `PetModel.ts` 的净增仅 **48 行**，内容为新增 `root` 分组节点与注释，**不含任何发丝/裙摆/鳍耳几何**；全仓检索 `hairMesh|buildHair|dress|skirt|围裙|裙摆|发箍|呆毛|鲸鳍` 在源码中零命中。
+  - 截图 `docs/evidence/2026-11-26-whale-girl.png` 与 `__petDebug.bounds()` 的 `tail x ∈ [0.02, 0.623]` 读数，对应的实现代码**未进入本仓库任何分支**（可能是未提交的本地工作副本）。
+  - 仍然成立的部分：`petCollectionStore.ts` 的 `whale_girl` 条目与 `activeId` 默认值、`PetScene.ts` 的冷调灯光与 `setSkin` 回退色（这些改动在仓库中确实存在）。
+  - 影响：`progress-report.md` 中「默认形象为鲸鱼娘」的表述已同步降级为 🟡，并标注缺失内容。
+  - 处置：几何重绘作为独立任务登记到 `gap-analysis.md`；在补齐前，宠物实际渲染形象是**粉色球体 + 圆锥耳朵**（见 `docs/evidence/2026-11-30-pet-framerate-after.png` 真实截图）。
 - 实测中发现并修复的问题（都是「看起来没生效」类，靠测量而不是靠再调参数解决的）：
   1. **鲸尾永远看不见**：实测 `tail` x ∈ [-0.473, 0.417] 比 `body` 的 ±0.452 更窄，正面必然被完全挡住。角色描述写的是「从腰后向侧面弯起」，于是把尾巴整体向右弯出，改用两段胶囊做尾柄，尾鳍落到 x=0.62。
   2. **呆毛变成尖刺 / 小环**：三段锥体径向叠加会收成尖点；只用 torus 弧又缩成小环。改为「圆柱直杆 + 一段圆弧钩」，才有前弯的形。

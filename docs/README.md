@@ -13,6 +13,7 @@
 | [tech-architecture.md](tech-architecture.md) | 前后端职责划分 + 技术选型（Rust/Python/Tauri） |
 | [creator-studio-design.md](creator-studio-design.md) | 创作者工厂（AI 内容生产系统：一句话→资产包） |
 | [ai-life-assistant-prd.md](ai-life-assistant-prd.md) | 「AI 生活管家」PRD v1.2（M0 已实现并验收；角色化学习/职业建议 + 授权采集 + 习惯自动化 + 宠物反应；含需求清单 69 条（编号分段 FR-01~FR-93）、技术方案、数据模型、接口契约、隐私合规、M0–M4 排期、测试用例） |
+| [gltf-pipeline-framerate-plan.md](gltf-pipeline-framerate-plan.md) | glTF 管线接入 + 帧率节流改造清单（按 PR 拆分；含 2026-11-30 执行修订：PR-0/PetRuntime/程序化重绘的实际取舍与踩坑记录） |
 
 ## 生产与工程
 | 文档 | 内容 |

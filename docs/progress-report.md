@@ -56,8 +56,12 @@
 
 | 功能 | 状态 | 证据 |
 |------|------|------|
-| 3D 宠物渲染 + 关节 | ✅ 完成 | 默认形象为**鲸鱼娘**（社区二创，非官方）：深蓝→浅青渐变长发、前弯呆毛、鲸鳍耳、蓝瞳大眼、鲸尾、蓝白女仆装；冷调布光；截图 `docs/evidence/2026-11-26-whale-girl.png` |
-| 3D 宠物（旧版粉球形象） | 🗄 已替换 | 2026-11 视觉重做：肚皮/内耳/眼部高光/腮红/手脚，ACES 色调映射 + 四点布光 + 接触阴影 + 渐变背景，待机含呼吸/眨眼/摆尾/耳朵抖动；截图 `docs/evidence/2026-11-26-pet-visual.png` |
+| 3D 宠物渲染 + 关节 | ✅ 完成 | **默认形象为真实 glb 鲸鱼娘**（2026-11-30 接入）：`client/public/models/whale-girl.glb`，1.90 MB / 27988 面 / 7 骨骼 / **7 个动作 clip**（idle·dance·jump·spin·greet·alert·thinking，真机逐个验证可播）/ 3 张贴图；真机加载 **120ms**，7 个关节**全命中**；蒙皮为高斯平滑权重（2-3 骨骼影响，非刚性分区）；截图 `docs/evidence/2026-11-30-whale-girl-glb.png`。资产由 Blender MCP 在用户会话内完成绑骨+压面+修材质（详见 acceptance-log）。配 `VITE_PET_GLTF=/models/whale-girl.glb` 启用，缺失时降级几何体形象 |
+| 宠物形象管线 + 卡通着色 | ✅ 完成 | **管线**达标（不含形象本身）：`PetBlueprint` 声明式蓝图 + 合批（27 件 → **16 draw call**）；`MeshToonMaterial` + 三阶渐变贴图（亮度直方图从「像写实」转为「像卡通」）；相机 FOV 45→36 使画面占比 **37%→70%**；ACES→Neutral 色调映射；PMREM 环境贴图；帧率无关阻尼 `damp`；像素对齐。全量 **292 通过**。关键坑：①只换材质不生效（四灯各自量化后叠加抹平台阶）②眼睛 z 随头部缩放失效（已提取为常量推导） |
+| glTF 骨骼模型管线（PR-2） | ✅ 完成（管线） | `GltfPetRuntime` 实现 `PetRuntime` 接口，可与几何体实现互换；**骨骼名归一化**覆盖 `ear_L`/`mixamorig:Head`/`tail_01`/`Arm-R` 等不规范命名（真机 **7/7 全中**）；超限校验（面数/骨骼/材质/贴图）防 UGC 恶意资产；归一化高度 **1.55**、脚底贴地；`AnimationMixer` + `crossFadeTo`；程序化关节偏移在 mixer 之后叠加；异步升级 + 失败降级到几何体。真机加载 **17.7ms**，帧率无回退。**无真实模型资产**，测试用程序化 glb（`scripts/make-test-glb.mjs`）；配 `VITE_PET_GLTF` 即启用。全量 **318 通过** |
+| 渲染帧率节流（PR-0） | ✅ 完成 | 逻辑 30Hz 固定步长与渲染解耦；待机 **29.7fps** / 安静模式 **8.0fps** / 交互 **59.2fps** 三档真机实测；对照 60fps 常驻渲染帧数下降 **49.7%**；store 推送降至 5Hz 且无变化不写（调度换算 -99.2%）；新增 35 例测试，全量 234 通过；验收记录 `docs/acceptance-log.md`「宠物渲染帧率节流 + 状态推送去抖（PR-0）」；截图 `docs/evidence/2026-11-30-pet-framerate-after.png`。省电 UI 与 dpr 自适应（B2/B4）待 PR-4 |
+| 宠物运行时抽象（PR-1） | ✅ 完成 | `PetRuntime` 接口 + `MeshPetRuntime` 实现，`PetScene`/`PetBehavior`/`ActionSystem` 不再直接持有 `PetModel`；呼吸/朝向/垂直偏移提升为语义化接口（不再让上层写 `group.scale`）；补 `playScript`/`stopByTypes`/`currentTrigger` 避免重构丢功能；行为无回退（三档帧率复测与 PR-0 对齐、截图逐像素一致）；新增 23 例契约测试，全量 **257 通过**；验收记录见 `docs/acceptance-log.md`「宠物运行时抽象 PetRuntime（PR-1）」；截图 `docs/evidence/2026-11-30-pr1-petruntime.png`。下一步 PR-2 需先解决 glTF 模型资产缺失 |
+| 3D 宠物（旧版粉球形象） | ✅ 当前实际形象 | **2026-11-30 更正**：这行此前标为「🗄 已替换」，但替换后的鲸鱼娘几何并不在仓库中，因此这是**当前实际渲染的形象**。含肚皮/内耳/眼部高光/腮红/手脚，ACES 色调映射 + 四点布光 + 接触阴影 + 渐变背景，待机含呼吸/眨眼/摆尾/耳朵抖动；截图 `docs/evidence/2026-11-26-pet-visual.png`、`docs/evidence/2026-11-30-pet-framerate-after.png` |
 | 行为状态机（待机/调皮/安静/主动） | ✅ 完成 | `PetBehavior.ts:181-197` updateMischief、`:159-166` updateCare；13 个单测 |
 | 动作系统（预设/调节器/AI动作） | ✅ 完成 | `ActionSystem.ts:32-34` setTweaks 生效；唯一 TODO 是 `:160-163` loadCustomScript |
 | 音乐系统（导入/效果器/reverb/loop） | ✅ 完成 | 引擎真实（`MusicEngine.ts:103-193`）+ `MusicFxPanel.tsx` 已接入 `setEffects`/`setPitch`/`setRate`（`App.tsx:222-224`） |
