@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { PetBehavior } from "./PetBehavior";
 import { JointId } from "./PetModel";
-import { PetModel } from "./PetModel";
+import { MeshPetRuntime } from "./runtime/MeshPetRuntime";
 
-/** 构造被测行为机（PetModel 仅用 THREE 几何体，jsdom 下无需 WebGL） */
+/**
+ * 构造被测行为机。
+ *
+ * 用 `MeshPetRuntime` 而不是裸 `PetModel`：行为机现在依赖 `PetRuntime` 接口，
+ * 测试跟着走生产路径，才能覆盖「呼吸缩放经接口下发」这条真实链路——
+ * 裸几何体在那里是不合法的入参。
+ * （几何体组装只用 THREE，jsdom 下无需 WebGL。）
+ */
 function makeBehavior() {
-  const pet = new PetModel();
-  return { pet, behavior: new PetBehavior(pet) };
+  const runtime = new MeshPetRuntime();
+  return { runtime, pet: runtime.model, behavior: new PetBehavior(runtime) };
 }
 
 describe("PetBehavior 成长系统", () => {

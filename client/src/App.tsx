@@ -143,7 +143,7 @@ export default function App() {
   const handlePlayAction = (id: string) => {
     const scene = sceneRef.current;
     if (!scene) return;
-    scene.actions.playById(id);
+    scene.runtime.playAction(id);
     usePetStore.getState().setCurrentAction(id);
   };
 
@@ -189,7 +189,7 @@ export default function App() {
     if (intent.domain === "command") {
       scene.commands.execute("voice", text);
     } else if (intent.action === "dance") {
-      scene.actions.playById("dance");
+      scene.runtime.playAction("dance");
     } else if (intent.domain === "music") {
       usePetStore.getState().setMusicPlaying(true);
     } else if (intent.action === "quiet_mode") {
@@ -357,7 +357,7 @@ export default function App() {
         onImportMusic={handleImportMusic}
         onToggleVoice={handleToggleVoice}
         voiceOn={voiceOn}
-        onApplyTweaks={(tweaks) => sceneRef.current?.actions.setTweaks(tweaks)}
+        onApplyTweaks={(tweaks) => sceneRef.current?.setTweaks(tweaks)}
         onApplyMusicFx={handleApplyMusicFx}
       />
       <CommandPanel

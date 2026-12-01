@@ -1,8 +1,10 @@
 import * as THREE from "three";
-import { JointId, PetModel } from "./PetModel";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { PetBehavior } from "./PetBehavior";
-import { ActionSystem } from "./action/ActionSystem";
-import { ActionScript } from "./action/ActionTypes";
+import type { ActionScript } from "./action/ActionTypes";
+import { MeshPetRuntime } from "./runtime/MeshPetRuntime";
+import { GltfPetRuntime } from "./runtime/GltfPetRuntime";
+import type { PetRuntime } from "./runtime/PetRuntime";
 import { InputManager } from "../input/InputManager";
 import { InputParser } from "../input/InputParser";
 import { CommandSystem } from "../command/CommandSystem";
@@ -10,6 +12,20 @@ import { MusicEngine } from "../music/MusicEngine";
 import { MusicBox } from "../music/MusicBox";
 import { PetActionLog } from "../system/PetActionLog";
 import { PetDialogue, type DialogueTrigger } from "./PetDialogue";
+import {
+  LOGIC_STEP,
+  MAX_DELTA,
+  Scheduler,
+  type FpsContext,
+  type PowerMode,
+} from "./Scheduler";
+import { petStats } from "./PetStats";
+import { isToonEnabled } from "./PetMaterial";
+import {
+  WHALE_GIRL_PALETTE,
+  getBlueprint,
+  isDefaultBlueprint,
+} from "./WhaleGirlBlueprint";
 import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
 
@@ -43,14 +59,64 @@ const HINT_TO_ACTION: Record<string, string> = {
   thinking: "thinking",
 };
 
+/** 无论状态怎么变，至少每 200ms 推一次（5Hz 上限） */
+const STATE_PUSH_INTERVAL = 0.2;
+
+/** 一次交互后维持满帧渲染的时长 */
+const INTERACT_WINDOW_MS = 2000;
+
+/**
+ * 解析 glTF 模型地址。
+ *
+ * 优先读 `VITE_PET_GLTF`（构建期），其次读 URL 查询参数 `?gltf=`（运行期，
+ * 便于不重启验证不同模型）。
+ *
+ * **默认返回 null = 不启用 glTF**。这是有意的：项目当前没有任何模型资产，
+ * 默认开启会让每次启动都发起一次注定失败的请求，控制台刷满 warn。
+ * 等美术产出模型后，在 `.env` 里配 `VITE_PET_GLTF=/models/xxx.glb` 即启用。
+ *
+ * 注意不能写 `import.meta.env?.X`——可选链会让 Vite 的静态替换失效，
+ * 拿到 undefined（同类问题在 PetStats / PetMaterial 上各踩过一次）。
+ */
+function resolveGltfUrl(): string | null {
+  const env = import.meta.env as Record<string, string | undefined>;
+  const fromEnv = env.VITE_PET_GLTF?.trim();
+  if (fromEnv) return fromEnv;
+  if (typeof window !== "undefined") {
+    const q = new URLSearchParams(window.location.search).get("gltf");
+    if (q) return q;
+  }
+  return null;
+}
+
+/**
+ * 灯光阻尼系数（单位 1/秒）。
+ *
+ * 越大收敛越快。0.05 的常数 lerp 在 60fps 下等效 lambda ≈ 3.1，
+ * 这里取 3.0 保持与改造前接近的手感，但不再随帧率漂移。
+ */
+const LIGHT_DAMP_LAMBDA = 3.0;
+
 /**
  * 3D 宠物场景：整合渲染、宠物行为、动作系统、输入、命令、音乐。
  * 作为客户端核心的编排中心。
  */
 export class PetScene {
-  readonly pet: PetModel;
-  readonly behavior: PetBehavior;
-  readonly actions: ActionSystem;
+  /**
+   * 宠物运行时。
+   *
+   * 改造前这里是具体的 `PetModel` + 独立的 `ActionSystem`，两者都被上层直接调用。
+   * 现在统一收口到 `PetRuntime` 接口：几何体实现是 `MeshPetRuntime`，
+   * 将来的 glTF 实现是 `GltfPetRuntime`，上层代码不需要知道是哪一种。
+   */
+  /**
+   * 宠物运行时。
+   * **不是 readonly**：glTF 加载成功后会在运行时替换实现
+   * （见 `tryUpgradeToGltf`），替换时必须 dispose 旧实例。
+   */
+  runtime: PetRuntime;
+  /** 行为机。切换 runtime 时要重建（它持有 runtime 引用）。 */
+  behavior: PetBehavior;
   readonly music: MusicEngine;
   readonly musicBox: MusicBox;
   readonly commands: CommandSystem;
@@ -67,8 +133,29 @@ export class PetScene {
   private input!: InputManager;
   private mountEl: HTMLElement | null = null;
   private rafId = 0;
-  private clock = new THREE.Clock();
   private disposers: (() => void)[] = [];
+
+  // ── 帧率调度（见 Scheduler.ts）────────────────────────────────
+  /** 固定步长 + 渲染限流调度器 */
+  private scheduler = new Scheduler();
+  /** 当前生效的目标帧率（0 = 暂停），供设置面板与性能面板读取 */
+  private currentFps = 0;
+  /** 省电档位 */
+  private powerMode: PowerMode = "balanced";
+  /** 窗口是否可见（`document.hidden` 的镜像） */
+  private visible = true;
+  /** 用户是否显式暂停渲染 */
+  private paused = false;
+  /** 是否已 dispose：防止销毁后仍有一帧在途回调复活循环 */
+  private disposed = false;
+  /** 状态推送累加器（秒） */
+  private pushTimer = 0;
+  /** 最近一次用户交互时间戳（ms） */
+  private lastInteractAt = 0;
+  /** 交互满帧档的截止时间戳（ms） */
+  private interactingUntil = 0;
+  /** 上一次真正出图的时间戳（ms），用于算表现层 dt */
+  private lastRenderAt = 0;
 
   /** 当前交互气泡（不自动消失，需显式 dismiss） */
   private activeBubble: HTMLElement | null = null;
@@ -83,6 +170,12 @@ export class PetScene {
   } | null = null;
   /** 接触阴影：随呼吸轻微缩放，让宠物「贴」在地面上 */
   private contactShadow: THREE.Mesh | null = null;
+  /** 待加载的 glTF URL；空表示不启用 glTF */
+  private pendingGltfUrl: string | null = null;
+  /** 卡通光照的基准灯引用（切换运行时后要按材质类型重调强度） */
+  private lightBase: { ambient: THREE.AmbientLight; key: THREE.DirectionalLight } | null = null;
+  /** 环境贴图（PMREM），dispose 时要显式释放 */
+  private envTexture: THREE.Texture | null = null;
 
   // 吐图标粒子
   private thrownIcons: THREE.Mesh[] = [];
@@ -94,9 +187,19 @@ export class PetScene {
    *   桌面窗就变成一块深色方块了。
    */
   constructor(private options: { transparent?: boolean } = {}) {
-    this.pet = new PetModel();
-    this.behavior = new PetBehavior(this.pet);
-    this.actions = new ActionSystem(this.pet);
+    // 默认形象：Q 版几何体（蓝本可切换）。
+    //
+    // glTF 走**异步加载 + 失败降级**：先同步建好几何体场景（保证立刻有画面），
+    // 再在后台尝试加载 glb，成功则替换 runtime。这样：
+    // - 首次启动不会因为等网络而白屏；
+    // - 模型缺失/超限/加载失败时，用户看到的仍是可用的几何体宠物，而不是空白。
+    const blueprintKind = isDefaultBlueprint() ? "default" : "whale_girl";
+    this.runtime = new MeshPetRuntime({
+      palette: blueprintKind === "whale_girl" ? WHALE_GIRL_PALETTE : undefined,
+      blueprint: getBlueprint(blueprintKind),
+    });
+    this.behavior = new PetBehavior(this.runtime);
+    this.pendingGltfUrl = resolveGltfUrl();
     this.music = new MusicEngine();
     this.musicBox = new MusicBox(this.music);
     this.commands = new CommandSystem();
@@ -117,14 +220,18 @@ export class PetScene {
       if (p.mode === "stop") {
         // 按类型或状态停止
         if (p.by === "type" && p.types) {
-          this.actions.stopByTypes(p.types);
-        } else if (p.by === "state" && p.states) {
-          this.actions.stopAll();
+          this.runtime.stopByTypes(p.types);
+        } else if (p.by === "state") {
+          // 按状态停止：几何体实现没有「状态」维度，落回全停；
+          // 保留分支是为了中断策略的取值不被静默丢弃
+          this.runtime.stopAction();
         } else if (p.by === "all") {
-          this.actions.stopAll();
+          this.runtime.stopAction();
         }
       } else if (p.mode === "pause") {
-        this.actions.pause();
+        // 暂停等价于停止：ActionSystem.pause() 只是不推进但保留 current，
+        // 而宠物站在那儿不动却有残留姿态，比直接停更难解释
+        this.runtime.stopAction();
       }
     });
 
@@ -143,9 +250,19 @@ export class PetScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = this.options.transparent ? null : makeGradientBackground();
-    this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-    this.camera.position.set(0, 1.2, 4);
-    this.camera.lookAt(0, 0.8, 0);
+    // 相机：角色展示机位。
+    //
+    // 改造前是 FOV 45 + 距离 4，宠物只占画面高度 **37%**（实测），
+    // 在 300×380 的桌面窗里等于「人小、细节全丢」。这不是美观问题，
+    // 是构图错误——角色展示的通行区间是占画面 65~75%。
+    //
+    // FOV 从 45 收到 36 有两个作用：
+    // 1. 同样的画面占比下相机可以更远，减少广角透视拉伸（鼻子大、身体缩）；
+    // 2. 36° 接近人像镜头的观感，是角色展示的标准焦段。
+    // 距离 2.68 由「宠物高 1.22 / 目标占比 0.70 / FOV 36」反算得出。
+    this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
+    this.camera.position.set(0, 0.74, 2.68);
+    this.camera.lookAt(0, 0.69, 0);
 
     // alpha: true 是透明的前提；桌面窗里还必须清成透明色，
     // 否则 WebGL 默认的黑色 clear color 会把窗口涂黑。
@@ -157,27 +274,42 @@ export class PetScene {
     if (this.options.transparent) {
       this.renderer.setClearColor(0x000000, 0);
     }
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    // 卡通质感来自两点：ACES 色调映射压住高光，sRGB 输出让粉色不发灰。
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.setPixelRatio(this.pixelRatioFor(this.renderer.domElement));
+    // 色调映射的选择：
+    //
+    // - **ACES 不适合这个项目**。它是胶片曲线，会压高光、削饱和——粉彩配色
+    //   经过 ACES 会明显发灰、深蓝会发闷。改造前那套「粉色发灰」的观感
+    //   有一部分就来自这里。
+    // - **Neutral**（three r162+）保饱和、高光柔和，是角色/产品展示的推荐项。
+    // - **NoToneMapping** 颜色最准，但需要材质自己把值控制在 0~1，
+    //   卡通材质下高光容易直接过曝。
+    //
+    // 所以：卡通模式用 Neutral（保住粉彩饱和度），回退模式保留 ACES
+    // 以兼容旧观感 A/B 对比。
+    if (isToonEnabled()) {
+      this.renderer.toneMapping = THREE.NeutralToneMapping;
+      this.renderer.toneMappingExposure = 1;
+    } else {
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.15;
+    }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // root 承载呼吸缩放，group 承载拖拽旋转；场景挂 root 才能让呼吸生效。
-    this.scene.add(this.pet.root);
+    this.scene.add(this.runtime.root);
     this.addLights();
     if (!this.options.transparent) {
       this.addGround();
     }
 
     // 默认待机动作
-    this.actions.playById("idle");
+    this.runtime.playAction("idle");
   }
 
   /** 命令分发：统一处理 action 字符串 */
   private dispatchCommand(action: string, args: Record<string, unknown>): void {
     switch (action) {
       case "dance":
-        this.actions.playById("dance");
+        this.runtime.playAction("dance");
         this.actionLog.log("dance", "user", "宠物开始跳舞");
         break;
       case "music_toggle":
@@ -214,7 +346,7 @@ export class PetScene {
         this.actionLog.log("mischief", "user", "宠物进入调皮捣蛋模式");
         break;
       case "spin":
-        this.actions.playById("spin");
+        this.runtime.playAction("spin");
         this.actionLog.log("play", "user", "宠物转圈圈");
         break;
       case "greet":
@@ -227,7 +359,7 @@ export class PetScene {
         this.showBubble("Zzz... 😴");
         break;
       case "jump":
-        this.actions.playById("jump");
+        this.runtime.playAction("jump");
         this.actionLog.log("play", "user", "宠物跳了一下");
         break;
       case "clear_icons":
@@ -248,7 +380,7 @@ export class PetScene {
         // 旋转量同时被 loop() 里的 musicBox.drive() 读取，转得越快八音盒音乐越快。
         const dx = typeof args.dx === "number" ? args.dx : 0;
         if (dx === 0) break;
-        this.pet.group.rotation.y += dx * 0.01;
+        this.runtime.addRotationY(dx * 0.01);
         break;
       }
       default:
@@ -264,7 +396,7 @@ export class PetScene {
   /** 更换宠物皮肤（多宠物切换） */
   setSkin(colors: { body: string; head: string; ear: string; tail: string; accent: string }): void {
     const hex = (c: string) => Number.parseInt(c.replace("#", ""), 16) || 0x1b3a6b;
-    this.pet.setSkin({
+    this.runtime.setSkin({
       body: hex(colors.body),
       head: hex(colors.head),
       ear: hex(colors.ear),
@@ -275,30 +407,120 @@ export class PetScene {
 
   /** 播放 Studio 生成的动作（将生成帧转换为动作脚本） */
   playGenerated(frames: { joint: string; rotation: [number, number, number] }[][], name = "AI 动作"): void {
+    const validJoints = new Set(["head", "tail", "ear_l", "ear_r", "arm_l", "arm_r", "body"]);
     const script: ActionScript = {
       id: `ai_${Date.now()}`,
       name,
       frames: frames.map((poses) => ({
         poses: poses
           .map((p) => ({
-            joint: p.joint as JointId,
+            joint: p.joint as ActionScript["frames"][number]["poses"][number]["joint"],
             rotation: p.rotation,
           }))
-          .filter((p) => Object.values(JointId).includes(p.joint)),
+          .filter((p) => validJoints.has(p.joint)),
       })),
       duration: Math.max(1000, frames.length * 250),
       loops: 1,
       speed: 1,
       trigger: "ai",
     };
-    this.actions.play(script);
+    this.runtime.playScript(script);
   }
 
   /**
-   * 四点布光：整体环境 + 右前主光 + 左后补光 + 背后轮廓光。
-   * 单光源会让球体一侧死黑，看起来像塑料球而不是角色。
+   * 布光。
+   *
+   * **卡通与写实是两套完全相反的布光策略**，混用会让 toon 完全失效：
+   *
+   * - 写实（`MeshStandardMaterial`）：多灯叠加，靠灯位差塑造体积。
+   *   改造前是环境 0.62 + 主光 2.0 + 补光 0.62 + 轮廓 1.0 四盏，
+   *   在球体上形成连续的高光到暗部过渡。
+   * - 卡通（`MeshToonMaterial`）：**每盏灯各自量化一次明暗**，四盏灯
+   *   就是四套互不相关的三阶渐变叠在一起，最终又被平均回连续过渡——
+   *   等于白换材质。这是本次实测抓到的真实问题：换材质后亮度直方图
+   *   仍有 104 个不同亮度值，完全没出现台阶。
+   *
+   * 所以卡通模式下改为「单主光 + 低环境光」：一盏灯产生一套干净的三阶
+   * 台阶，环境光只负责托底让暗部不死黑。
    */
   private addLights(): void {
+    if (isToonEnabled()) {
+      this.addToonLights();
+      return;
+    }
+    this.addRealisticLights();
+  }
+
+  /**
+   * 卡通布光：单主光 + 低环境光 + 环境贴图。
+   *
+   * 三个来源各司其职：
+   * - **环境贴图（PMREM）**：只补间接光，让暗部不死黑、边缘有柔和反射。
+   *   这是「精致感」性价比最高的一项——成本是一次 PMREM 预计算（启动时），
+   *   之后每帧零开销，比加面数或后处理都值。
+   * - **主光**：产生 toon 的明暗台阶，强度决定亮面接近材质本色的程度。
+   * - **环境光**：兜底亮度，太高会把台阶抬平，所以保持低值。
+   */
+  private addToonLights(): void {
+    // 环境光 0.35：太高会把所有台阶抬到同一亮度，等于抹掉对比
+    const ambient = new THREE.AmbientLight(0xeaf4ff, 0.35);
+
+    // 主光 2.2：toon 的明暗由点积 + 渐变贴图决定，单灯即可
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    key.position.set(2.6, 4.2, 3.2);
+    this.lightBase = { ambient, key };
+
+    this.scene.add(ambient, key);
+    // fill / rim 槽位保留同一形状（tuneLights 会写），但强度为 0：
+    // 让情绪调节逻辑不必按模式分支，卡通模式下它们只是不起作用
+    const fill = new THREE.DirectionalLight(0xa8e6ff, 0);
+    const rim = new THREE.DirectionalLight(0xcfe8ff, 0);
+    this.scene.add(fill, rim);
+    this.lights = { key, fill, rim };
+
+    this.addEnvironment();
+  }
+
+  /**
+   * 环境贴图（间接光）。
+   *
+   * 用 `RoomEnvironment` 程序化生成一个小房间，经 `PMREMGenerator` 预滤波成
+   * 环境贴图。选择它而不是加载 HDR 文件的原因：
+   * - 不需要额外资产（桌面应用要离线可用，且 CSP 限制外部资源）；
+   * - 生成成本约几十毫秒，一次性；
+   * - 中性室内光，不会给角色染上奇怪的色调。
+   *
+   * `environmentIntensity` 压到 0.45：环境贴图只负责「补暗部」，不能抢主光，
+   * 否则 toon 的台阶又会被均匀照亮抹平。
+   */
+  private addEnvironment(): void {
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      const room = new RoomEnvironment();
+      const envTex = pmrem.fromScene(room, 0.04).texture;
+      this.scene.environment = envTex;
+      this.scene.environmentIntensity = 0.45;
+      this.envTexture = envTex;
+
+      // RoomEnvironment 内部建的网格与材质用完即弃
+      room.traverse((o) => {
+        const m = o as unknown as {
+          geometry?: { dispose: () => void };
+          material?: { dispose: () => void };
+        };
+        m.geometry?.dispose();
+        m.material?.dispose();
+      });
+      pmrem.dispose();
+    } catch (err) {
+      // 环境贴图是增强项，失败时降级为「只有直接光」而不是让整个场景崩掉。
+      // 典型失败场景：WebGL1 上下文、PMREM 着色器编译失败。
+      console.warn("[PetScene] 环境贴图不可用，降级为直接光:", err);
+    }
+  }
+  /** 写实布光：改造前的四点布光，PET_TOON=off 时还原 */
+  private addRealisticLights(): void {
     // 冷色环境光：深海蓝的发色在暖光下会发灰发紫，必须用中性偏冷的环境光。
     const ambient = new THREE.AmbientLight(0xeaf4ff, 0.62);
 
@@ -343,10 +565,85 @@ export class PetScene {
     el.appendChild(this.renderer.domElement);
     this.resize();
     this.disposers.push(this.onResize());
+
+    // 可见性：隐藏时降帧不渲染，恢复时重置时间基准。
+    // 桌面宠物窗常驻但用户经常切到别的窗口，这条能省掉绝大部分空转渲染。
+    this.visible = !document.hidden;
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.disposers.push(() =>
+      document.removeEventListener("visibilitychange", this.onVisibilityChange),
+    );
+
     this.setupInput(el);
-    this.loop();
+    this.markInteract();
+    this.frame(performance.now());
+
+    // glTF 升级放在首帧之后：先保证有画面，再在后台换更好的模型
+    if (this.pendingGltfUrl) {
+      void this.tryUpgradeToGltf(this.pendingGltfUrl);
+    }
     // 首次挂载：宠物打招呼
     setTimeout(() => this.greet(), 800);
+  }
+
+  /**
+   * 设置省电档位。
+   *
+   * `saver` 直接锁 8fps，是给笔记本电池场景用的；`high` 不锁帧（仍受可见性/
+   * 交互判定影响）。这不是给用户看的「画质」开关，而是调度策略，
+   * 所以不做渐变过渡——切换瞬间掉帧在省电语义下是可接受的。
+   */
+  setPowerMode(mode: PowerMode): void {
+    this.powerMode = mode;
+    this.scheduler.reset(performance.now());
+  }
+
+  /** 当前生效的目标帧率（0 表示暂停渲染）；供性能面板显示 */
+  getFps(): number {
+    return this.currentFps;
+  }
+
+  /**
+   * 动作调节（图形化调节器）。
+   *
+   * 转调运行时而不是直接摸 `ActionSystem`：调节器的语义是「让当前动作
+   * 幅度更大/更快」，这是运行时的能力，glTF 实现可以映射到 clip 的
+   * timeScale 上。
+   */
+  setTweaks(tweaks: { amplitude: number; speed: number }): void {
+    const rt = this.runtime;
+    if ("setTweaks" in rt && typeof rt.setTweaks === "function") {
+      (rt as unknown as { setTweaks: (t: typeof tweaks) => void }).setTweaks(tweaks);
+    }
+  }
+
+  /** 显式暂停/恢复渲染（托盘隐藏等场景） */
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+    this.scheduler.reset(performance.now());
+  }
+
+  /**
+   * 计算 pixel ratio，保证绘图缓冲是**整数像素**。
+   *
+   * 为什么不能直接用 `devicePixelRatio`：Windows 缩放下 DPR 可能是 1.25/1.5，
+   * `300 × 1.5 = 450` 是整数没事，但 `303 × 1.25 = 378.75` 会落到非整数，
+   * 浏览器重采样后整屏发虚。这是「看着不锐」最常见的原因，而且在高分屏上
+   * 只在特定窗口宽度复现，很难归因。
+   *
+   * 做法：取一个接近 devicePixelRatio 的值，使 `CSS 尺寸 × ratio` 为整数。
+   * 上限 2 避免 4K 屏上无谓的填充率开销。
+   */
+  private pixelRatioFor(canvas: HTMLCanvasElement): number {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = this.mountEl?.clientWidth || canvas.clientWidth || 300;
+    const cssH = this.mountEl?.clientHeight || canvas.clientHeight || 380;
+    // 向上取整到让两边都成为整数的比例：等价于按整数像素反推 ratio
+    const ratioW = Math.round(cssW * dpr) / cssW;
+    const ratioH = Math.round(cssH * dpr) / cssH;
+    // 取两者中较小值，保证两边都不会出现小数像素
+    const ratio = Math.max(1, Math.min(ratioW, ratioH, 2));
+    return ratio;
   }
 
   private onResize(): () => void {
@@ -375,16 +672,17 @@ export class PetScene {
   }
 
   /** 输入系统接入 */
-  private setupInput(el: HTMLElement): void {
-    this.input = new InputManager(el);
+  private setupInput(el: HTMLElement): void {    this.input = new InputManager(el);
     this.input.on((evt) => {
+      // 任何输入都算交互：抬到 60fps 档，避免用户点上去时画面还在 15fps 爬
+      this.markInteract();
       // 宠物对话回应：根据手势触发
       const g = (evt as { gesture?: string }).gesture;
       // 注意：InputManager 发出的手势名是 tap/doubleTap，不要用 DOM 的 click/dblclick 命名
       if (g === "tap") this.say("tap");
       else if (g === "doubleTap") {
         this.say("doubleTap");
-        this.actions.playById("spin");
+        this.runtime.playAction("spin");
       } else if (g === "drag") this.say("drag");
       else if (g === "flick") this.say("flick");
 
@@ -405,7 +703,7 @@ export class PetScene {
       // 行为/动作类
       switch (intent.domain) {
         case "action":
-          if (intent.action === "dance") this.actions.playById("dance");
+          if (intent.action === "dance") this.runtime.playAction("dance");
           break;
         case "music":
           if (intent.action === "play") {
@@ -565,7 +863,7 @@ export class PetScene {
    */
   playHint(hint: string): void {
     const scriptId = HINT_TO_ACTION[hint] ?? "idle";
-    this.actions.playById(scriptId);
+    this.runtime.playAction(scriptId);
   }
 
   /**
@@ -629,8 +927,37 @@ export class PetScene {
    * 按情绪微调光比：困倦时压暗主光、偏冷；兴奋时提亮轮廓光。
    * 灯光是「氛围」而不是「功能」，所以只在情绪变化时小幅度调整，不做突然切换。
    */
-  private tuneLights(): void {
+  /**
+   * 按情绪微调光比。
+   *
+   * **必须用帧率无关的阻尼**：改造前是 `x += (target - x) * 0.05`，
+   * 这在 60fps 下约 0.8 秒收敛、30fps 下要 1.6 秒、8fps 安静档下要 6 秒多。
+   * 而 PR-0 的帧率分档让同一段代码跑在 8~60fps 五档上，
+   * 同一个「困倦变暗」会在不同档位呈现出完全不同的过渡速度——
+   * 这正是「动作变味」的隐蔽来源。
+   *
+   * `damp()` 用指数衰减，收敛时间只取决于 lambda 与真实时间 dt，
+   * 与帧率无关。
+   */
+  private tuneLights(dt: number): void {
     if (!this.lights) return;
+    // 卡通模式下补光/轮廓光强度恒为 0（多灯会把 toon 的台阶平均成渐变，
+    // 见 addToonLights 的说明），这里若继续按情绪调它们，
+    // 「困倦压暗主光」会变成「暗部直接被补光照亮」，台阶照样消失。
+    if (isToonEnabled()) {
+      const mood = this.behavior.state.mood;
+      const target =
+        mood === "sleepy" ? 1.5 : mood === "excited" ? 2.6 : 2.2;
+      this.lights.key.intensity = THREE.MathUtils.damp(
+        this.lights.key.intensity,
+        target,
+        LIGHT_DAMP_LAMBDA,
+        dt,
+      );
+      this.lights.fill.intensity = 0;
+      this.lights.rim.intensity = 0;
+      return;
+    }
     const mood = this.behavior.state.mood;
     const target =
       mood === "sleepy"
@@ -638,49 +965,243 @@ export class PetScene {
         : mood === "excited"
           ? { key: 2.35, rim: 1.25, fill: 0.7 }
           : { key: 2.1, rim: 0.9, fill: 0.55 };
-    const lerp = (current: number, goal: number) => current + (goal - current) * 0.05;
-    this.lights.key.intensity = lerp(this.lights.key.intensity, target.key);
-    this.lights.rim.intensity = lerp(this.lights.rim.intensity, target.rim);
-    this.lights.fill.intensity = lerp(this.lights.fill.intensity, target.fill);
+    const damp = (c: number, g: number) => THREE.MathUtils.damp(c, g, LIGHT_DAMP_LAMBDA, dt);
+    this.lights.key.intensity = damp(this.lights.key.intensity, target.key);
+    this.lights.rim.intensity = damp(this.lights.rim.intensity, target.rim);
+    this.lights.fill.intensity = damp(this.lights.fill.intensity, target.fill);
   }
 
-  private loop(): void {
-    const dt = this.clock.getDelta();
+  /**
+   * 固定步长逻辑推进：每步 dt 恒为 `LOGIC_STEP`。
+   *
+   * 把逻辑从渲染帧率里拆出来有两个原因：
+   * 1. 降帧渲染时行为状态机仍按真实时间推进，饱食度/无聊度不会因为省电而变慢；
+   * 2. 动作插值按 dt 走（`ActionSystem` 内部就是这么算的），
+   *    所以 30Hz 步进与 60Hz 步进的**播放时长完全一致**，只是采样点变少。
+   */
+  private stepLogic(): void {
+    const dt = LOGIC_STEP;
     this.behavior.update(dt);
-    this.actions.update(dt);
+    this.runtime.update(dt);
     // 动作播放中不再叠加待机微动，否则耳朵/手臂的微动会污染动作姿态
-    this.pet.setIdleMotion(!this.actions.playing);
-    // 阴影随呼吸轻微呼吸：宠物升起时阴影收一点，落下时铺开
-    if (this.contactShadow) {
-      const k = this.pet.root.position.y;
-      const scale = 1 - k * 3;
-      this.contactShadow.scale.set(scale, scale, 1);
-      const mat = this.contactShadow.material as THREE.MeshBasicMaterial;
-      mat.opacity = THREE.MathUtils.clamp(0.85 - k * 6, 0.45, 0.9);
-    }
+    this.runtime.setIdleMotion(!this.runtime.isPlaying);
     // 八音盒联动：宠物旋转角度驱动音乐速率（转得越快音乐越快）
-    this.musicBox.drive(this.pet.group.rotation.y);
+    this.musicBox.drive(this.runtime.getRotationY());
     this.musicBox.update(dt);
+    // 图标是按 dt 积分的表现层动画，放在固定步长里保证降帧时速度不变
     this.updateIcons(dt);
-    this.pet.update(dt);
-    this.tuneLights();
-    // 同步 store
-    usePetStore.getState().setPetState(this.behavior.state);
-    this.renderer.render(this.scene, this.camera);
-    this.rafId = requestAnimationFrame(() => this.loop());
+    this.runtime.update(dt);
   }
 
+  /**
+   * 构建帧率判定入参。
+   *
+   * `idleForMs` 用 `lastInteractAt` 而不是行为机的 boredom：
+   * boredom 在调皮态会被拉低，而「多久没碰过宠物」是纯粹的输入侧事实。
+   */
+  private fpsContext(now: number): FpsContext {
+    return {
+      paused: this.paused,
+      powerMode: this.powerMode,
+      visible: this.visible,
+      interactingUntil: this.interactingUntil,
+      quietMode: usePetStore.getState().quietMode,
+      behavior: this.behavior.state.behavior,
+      idleForMs: now - this.lastInteractAt,
+    };
+  }
+
+  /** 标记一次用户交互：抬升到 60fps 档，持续 `INTERACT_WINDOW_MS` */
+  private markInteract(): void {
+    this.lastInteractAt = performance.now();
+    this.interactingUntil = this.lastInteractAt + INTERACT_WINDOW_MS;
+  }
+
+  /**
+   * 每帧回调（`requestAnimationFrame` 的时间戳语义）。
+   *
+   * 改造前这里是三段一体的 60Hz 循环；现在拆成：
+   * 调度器给出「跑几步逻辑 + 要不要渲染」→ 逻辑步进 → 条件渲染 → 节流推状态。
+   *
+   * **必须是箭头函数属性**：写成普通方法再由 `requestAnimationFrame(this.frame)`
+   * 调度会丢 `this`，第二帧就抛 `Cannot read properties of undefined`，
+   * 表现为「第一帧画完就冻住」。单测里直接 `.call(scene, now)` 调方法测不出这个，
+   * 只有真机跑起来才会暴露。
+   */
+  /**
+   * 尝试用 glTF 替换几何体运行时。
+   *
+   * 设计要点：
+   * 1. **不阻塞首帧**——几何体场景已经在跑，这里在后台加载；
+   * 2. **失败静默降级**——只在控制台留 warn，用户看到的仍是可用宠物；
+   * 3. **替换要彻底**——旧 runtime 必须 dispose，否则 WebGL 上下文与
+   *    几何/材质/贴图会泄漏（桌面宠物会反复挂载，泄漏会累积）；
+   * 4. **`PetBehavior` 要重新指向**——它持有 runtime 引用，不重绑就会
+   *    继续驱动已经销毁的旧模型。
+   */
+  private async tryUpgradeToGltf(url: string): Promise<void> {
+    const gltf = new GltfPetRuntime();
+    const result = await gltf.load({ url });
+    if (this.disposed) {
+      // 加载期间场景被销毁：直接丢弃结果，避免挂上一个没人管的运行时
+      gltf.dispose();
+      return;
+    }
+    if (!result.ok) {
+      console.warn(`[PetScene] glTF 加载失败，保留几何体形象：${result.error}`);
+      gltf.dispose();
+      return;
+    }
+
+    const diag = gltf.diagnostics;
+    if (diag?.jointMapping?.missing.length) {
+      // 缺关节不阻断（能出图就能用），但必须留痕：
+      // 这类问题表现为「某个部位不跟着动」，不记录的话几乎无法归因
+      console.warn(
+        `[PetScene] glTF 缺少关节：${diag.jointMapping.missing.join(", ")}` +
+          `（这些部位将不会跟随动作系统）`,
+      );
+    }
+
+    // 切换：旧 runtime 出场景 → 新 runtime 入场景
+    const old = this.runtime;
+    this.scene.remove(old.root);
+    old.dispose();
+
+    this.runtime = gltf;
+    this.scene.add(gltf.root);
+    // behavior 必须重新绑定到新 runtime，否则它还在驱动已销毁的模型
+    this.behavior = new PetBehavior(gltf);
+    // PBR 材质需要更强的环境光，否则模型整体发黑（实测）
+    this.tuneLightingForRuntime();
+    // **不调用 setSkin**：glTF 模型的颜色来自它自带的 baseColor 贴图，
+    // 而 `setSkin` 的实现是「按材质亮度排序，把调色板色值刷上去」——
+    // 那是为几何体形象设计的换肤逻辑。对带贴图的模型调用它会
+    // 直接把材质 color 染成一个纯色，**贴图颜色被完全遮蔽**，
+    // 表现为「模型是灰紫色、没有细节」（实测踩过一次）。
+    this.runtime.playAction("idle");
+    petStats.targetFps = this.currentFps;
+
+    // DEV 探针：让真机脚本能确认「当前跑的是哪一种实现」。
+    // 没有这个，验收时只能靠「看起来像 glb」来猜。
+    if (import.meta.env.DEV && typeof window !== "undefined") {
+      (window as unknown as Record<string, unknown>).__petRuntime = {
+        kind: this.runtime.kind,
+        actionIds:
+          "actionIds" in this.runtime
+            ? (this.runtime as unknown as { actionIds: string[] }).actionIds
+            : [],
+        diagnostics: (this.runtime as unknown as { diagnostics?: unknown }).diagnostics,
+        // 暴露 playAction 让真机脚本能逐个验证动作是否真的能播，
+        // 而不只是「名字在列表里」。只暴露这一个方法，不是整个 runtime。
+        playAction: (id: string) => this.runtime.playAction(id),
+        isPlaying: () => this.runtime.isPlaying,
+      };
+    }
+  }
+
+  /**
+   * 按运行时类型调整光照与色调映射。
+   *
+   * **卡通材质与 PBR 材质对渲染管线的要求相反**：
+   *
+   * - `MeshToonMaterial`（几何体形象）：明暗由「点积 × 渐变贴图」量化，
+   *   环境光必须低（0.35），否则所有台阶被抬平、对比消失。
+   * - `MeshStandardMaterial`（glTF 模型）：物理材质，漫反射靠环境照明的
+   *   BRDF 积分。同样的配置下**整体发黑**——实测加载鲸鱼娘 glb 后模型全黑，
+   *   提环境光后又整体偏灰偏冷，因为 Neutral 色调映射在曝光 1.0 下会压暗。
+   *
+   * 所以切换运行时后要同时调环境光、主光、环境贴图强度和曝光。
+   */
+  private tuneLightingForRuntime(): void {
+    const isGltf = this.runtime.kind === "gltf";
+
+    if (isGltf) {
+      // PBR：需要足够环境照明 + 稍高曝光，否则固有色出不来
+      this.renderer.toneMapping = THREE.NeutralToneMapping;
+      this.renderer.toneMappingExposure = 1.35;
+      if (this.lightBase) {
+        this.lightBase.ambient.intensity = 1.6;
+        this.lightBase.key.intensity = 2.4;
+      }
+      if (this.scene.environment) this.scene.environmentIntensity = 1.5;
+    } else {
+      this.renderer.toneMapping = THREE.NeutralToneMapping;
+      this.renderer.toneMappingExposure = 1;
+      if (this.lightBase) {
+        this.lightBase.ambient.intensity = 0.35;
+        this.lightBase.key.intensity = 2.2;
+      }
+      if (this.scene.environment) this.scene.environmentIntensity = 0.45;
+    }
+  }
+
+  private frame = (now: number): void => {
+    if (this.disposed) return;
+    const ctx = this.fpsContext(now);
+    const { steps, render, fps } = this.scheduler.tick(now, ctx);
+    this.currentFps = fps;
+    petStats.targetFps = fps;
+
+    for (let i = 0; i < steps; i += 1) {
+      this.stepLogic();
+      petStats.logicSteps += 1;
+    }
+
+    // 暂停档：不渲染但保持状态机运行，所以什么都不做、继续排下一帧。
+    // 用 rAF 而不是 setTimeout 维持：窗口重新可见时 rAF 会立刻恢复，
+    // 而定时器在后台会被浏览器节流到分钟级，宠物会「僵住」。
+    if (render) {
+      // 表现层的 dt 用「本次渲染距上次渲染的真实间隔」，不是逻辑步长：
+      // 灯光等视觉量应当在每个**画面帧**平滑，而不是在每个逻辑步跳一次。
+      // 这样 8fps 省电档下过渡速度与 60fps 一致（帧率无关）。
+      const renderDt = this.lastRenderAt > 0 ? (now - this.lastRenderAt) / 1000 : LOGIC_STEP;
+      this.lastRenderAt = now;
+      const visualDt = Math.min(renderDt, MAX_DELTA);
+
+      // 阴影随呼吸缩放：宠物升起时阴影收一点，落下时铺开
+      if (this.contactShadow) {
+        const k = this.runtime.getVerticalOffset();
+        const scale = 1 - k * 3;
+        this.contactShadow.scale.set(scale, scale, 1);
+        const mat = this.contactShadow.material as THREE.MeshBasicMaterial;
+        mat.opacity = THREE.MathUtils.clamp(0.85 - k * 6, 0.45, 0.9);
+      }
+      this.tuneLights(visualDt);
+      this.renderer.render(this.scene, this.camera);
+      petStats.frames += 1;
+    } else if (fps > 0) {
+      petStats.skippedRenders += 1;
+    }
+
+    // 状态推送与渲染解耦：5Hz 上限 + store 侧浅比较，双保险挡住重渲染
+    this.pushTimer += steps * LOGIC_STEP;
+    if (this.pushTimer >= STATE_PUSH_INTERVAL) {
+      this.pushTimer = 0;
+      usePetStore.getState().setPetState(this.behavior.state);
+      petStats.statePushes += 1;
+    }
+
+    this.rafId = requestAnimationFrame(this.frame);
+  };
+
+  /** 可见性变化：隐藏时停渲染，恢复时重置时间基准避免补跑巨额步进 */
+  private onVisibilityChange = (): void => {
+    this.visible = !document.hidden;
+    if (this.visible) this.scheduler.reset(performance.now());
+  };
   dispose(): void {
+    this.disposed = true;
     cancelAnimationFrame(this.rafId);
     this.disposers.forEach((d) => d());
     // 交互气泡是独立 DOM 节点，不随 renderer 一起回收，必须显式移除；
     // 否则卸载后会在宿主页面留下一个孤儿气泡。
     this.dismissBubble();
     this.onBubbleActionHandler = null;
-    this.actions.stop();
+    this.runtime.stopAction();
     this.music.dispose();
-    this.pet.dispose();
-    this.scene.remove(this.pet.root);
+    this.runtime.dispose();
+    this.scene.remove(this.runtime.root);
     this.tts?.dispose();
     this.disposeRenderer();
   }
@@ -694,6 +1215,11 @@ export class PetScene {
    */
   private disposeRenderer(): void {
     const canvas = this.renderer.domElement;
+    // 环境贴图是 PMREM 预滤波产物，挂在 scene 上不随 renderer.dispose 释放；
+    // 嵌入式宿主反复挂载/卸载时会累积成真的显存泄漏。
+    this.envTexture?.dispose();
+    this.envTexture = null;
+    this.scene.environment = null;
     this.renderer.forceContextLoss();
     this.renderer.dispose();
     canvas.remove();

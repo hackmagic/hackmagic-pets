@@ -1,4 +1,4 @@
-import { JointId, PetModel } from "./PetModel";
+import type { PetRuntime } from "./runtime/PetRuntime";
 
 export type Mood = "playful" | "calm" | "bored" | "excited" | "sleepy";
 
@@ -56,7 +56,7 @@ export class PetBehavior {
   private careCooldown = 0;
   private events: BehaviorEvents = {};
 
-  constructor(private pet: PetModel) {}
+  constructor(private pet: PetRuntime) {}
 
   onEvent(evt: BehaviorEvents): void {
     this.events = { ...this.events, ...evt };
@@ -205,12 +205,12 @@ export class PetBehavior {
 
     // 安静模式：几乎不动，只有轻微呼吸
     if (mode === "quiet") {
-      this.pet.setJointRotation(JointId.Head, 0, 0, 0);
-      this.pet.setJointRotation(JointId.Tail, 0, Math.sin(t * 1.5) * 0.15, 0);
-      this.pet.setJointRotation(JointId.EarL, 0, 0, Math.sin(t * 1.5) * 0.05);
-      this.pet.setJointRotation(JointId.EarR, 0, 0, Math.sin(t * 1.5 + 1) * 0.05);
+      this.pet.setJointRotation("head", 0, 0, 0);
+      this.pet.setJointRotation("tail", 0, Math.sin(t * 1.5) * 0.15, 0);
+      this.pet.setJointRotation("ear_l", 0, 0, Math.sin(t * 1.5) * 0.05);
+      this.pet.setJointRotation("ear_r", 0, 0, Math.sin(t * 1.5 + 1) * 0.05);
       const breathe = 1 + Math.sin(t * 1.5) * 0.008;
-      this.pet.group.scale.set(breathe, 1 / Math.sqrt(breathe), breathe);
+      this.pet.setBreathScale(breathe);
       return;
     }
 
@@ -218,14 +218,14 @@ export class PetBehavior {
     if (mode === "mischief") {
       const chew = this.state.eatingIcon ? 1 : 0;
       const headSpeed = 8;
-      this.pet.setJointRotation(JointId.Head, Math.sin(t * 4) * 0.2 * chew, Math.sin(t * headSpeed) * 0.5, 0);
-      this.pet.setJointRotation(JointId.Tail, 0, Math.sin(t * 10) * 0.7, 0);
-      this.pet.setJointRotation(JointId.ArmL, 0, 0, Math.sin(t * 6) * 0.5 * chew);
-      this.pet.setJointRotation(JointId.ArmR, 0, 0, -Math.sin(t * 6) * 0.5 * chew);
-      this.pet.setJointRotation(JointId.EarL, 0, 0, Math.sin(t * 6) * 0.15);
-      this.pet.setJointRotation(JointId.EarR, 0, 0, Math.sin(t * 6 + 1) * 0.15);
+      this.pet.setJointRotation("head", Math.sin(t * 4) * 0.2 * chew, Math.sin(t * headSpeed) * 0.5, 0);
+      this.pet.setJointRotation("tail", 0, Math.sin(t * 10) * 0.7, 0);
+      this.pet.setJointRotation("arm_l", 0, 0, Math.sin(t * 6) * 0.5 * chew);
+      this.pet.setJointRotation("arm_r", 0, 0, -Math.sin(t * 6) * 0.5 * chew);
+      this.pet.setJointRotation("ear_l", 0, 0, Math.sin(t * 6) * 0.15);
+      this.pet.setJointRotation("ear_r", 0, 0, Math.sin(t * 6 + 1) * 0.15);
       const breathe = 1 + Math.sin(t * 4) * 0.012;
-      this.pet.group.scale.set(breathe, 1 / Math.sqrt(breathe), breathe);
+      this.pet.setBreathScale(breathe);
       return;
     }
 
@@ -239,30 +239,30 @@ export class PetBehavior {
       const bob = Math.sin(t * 1.1) * 0.06 + Math.sin(t * 0.3) * 0.02;
       const headTilt = Math.sin(t * 0.6) * 0.08;
       const headNod = Math.sin(t * 1.2) * 0.12;
-      this.pet.setJointRotation(JointId.Head, headTilt, headNod, 0);
+      this.pet.setJointRotation("head", headTilt, headNod, 0);
 
-      this.pet.setJointRotation(JointId.Tail, 0, Math.sin(t * 2.5) * 0.25, 0);
-      this.pet.setJointRotation(JointId.EarL, 0, 0, Math.sin(t * 2.5) * 0.08);
-      this.pet.setJointRotation(JointId.EarR, 0, 0, Math.sin(t * 2.5 + 1) * 0.08);
+      this.pet.setJointRotation("tail", 0, Math.sin(t * 2.5) * 0.25, 0);
+      this.pet.setJointRotation("ear_l", 0, 0, Math.sin(t * 2.5) * 0.08);
+      this.pet.setJointRotation("ear_r", 0, 0, Math.sin(t * 2.5 + 1) * 0.08);
 
       // 呼吸幅度叠加 bob，让胸腔起伏与整体位移耦合，而不是各动各的
       const breathe = 1 + Math.sin(t * 1.7) * 0.01 + bob * 0.02;
-      this.pet.group.scale.set(breathe, 1 / Math.sqrt(breathe), breathe);
+      this.pet.setBreathScale(breathe);
       return;
     }
 
     const headSpeed = active ? 4 : excited ? 6 : 1.2;
     const headAmpl = active ? 0.4 : excited ? 0.5 : 0.15;
-    this.pet.setJointRotation(JointId.Head, 0, Math.sin(t * headSpeed) * headAmpl, 0);
+    this.pet.setJointRotation("head", 0, Math.sin(t * headSpeed) * headAmpl, 0);
 
     const tailSpeed = excited ? 12 : active ? 6 : 3;
-    this.pet.setJointRotation(JointId.Tail, 0, Math.sin(t * tailSpeed) * (excited ? 0.9 : 0.4), 0);
+    this.pet.setJointRotation("tail", 0, Math.sin(t * tailSpeed) * (excited ? 0.9 : 0.4), 0);
 
-    this.pet.setJointRotation(JointId.EarL, 0, 0, Math.sin(t * 3) * 0.1);
-    this.pet.setJointRotation(JointId.EarR, 0, 0, Math.sin(t * 3 + 1) * 0.1);
+    this.pet.setJointRotation("ear_l", 0, 0, Math.sin(t * 3) * 0.1);
+    this.pet.setJointRotation("ear_r", 0, 0, Math.sin(t * 3 + 1) * 0.1);
 
     const breathe = 1 + Math.sin(t * 2) * 0.01;
-    this.pet.group.scale.set(breathe, 1 / Math.sqrt(breathe), breathe);
+    this.pet.setBreathScale(breathe);
   }
 
   /** 根据情绪设置表情 + 随机眨眼 */

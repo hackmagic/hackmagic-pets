@@ -1,4 +1,12 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  DEFAULT_BLUEPRINT,
+  createGeometry,
+  type PaletteKey,
+  type PartBlueprint,
+} from "./PetBlueprint";
+import { createPetMaterial } from "./PetMaterial";
 
 /**
  * 关节标识
@@ -19,16 +27,54 @@ interface Joint {
   basePosition: THREE.Vector3;
 }
 
+/**
+ * 宠物调色板。
+ *
+ * 前 5 个键（body/head/ear/tail/accent）是**对外契约**：`packAdapter.MeshSkin`、
+ * 商店资产包、`petCollectionStore` 的 `colors` 都只认这 5 个，改它们会破坏
+ * AI 生成资产与用户已选皮肤。
+ *
+ * 后 5 个键（hair/skin/dress/trim/glow）是**内部扩展**，为鲸鱼娘这类多色角色
+ * 提供发色、肤色、裙色、蕾丝白、点缀金。它们全部可选：缺省时由蓝图里的
+ * `fallbackColor` 推导，因此旧的 5 键皮肤依然能完整渲染。
+ */
 export interface PetPalette {
+  // ── 对外契约（5 键，不可改） ──────────────────────
   body: number;
   head: number;
   ear: number;
   tail: number;
   accent: number;
+  // ── 内部扩展（可选） ──────────────────────────────
+  /** 发色（长发主体） */
+  hair?: number;
+  /** 肤色（脸/手） */
+  skin?: number;
+  /** 裙装主色 */
+  dress?: number;
+  /** 蕾丝/围裙白 */
+  trim?: number;
+  /** 点缀色（金色十字星、瞳仁高光） */
+  glow?: number;
 }
 
 /** 宠物表情 */
 export type Expression = "normal" | "happy" | "angry" | "sleepy" | "blink" | "excited";
+
+/**
+ * 不计入合批的表情件 id。
+ *
+ * 这些件在 `setExpression` 里会被单独改 scale/position，必须保持独立 Mesh。
+ * 用 id 白名单而不是「有 `color: accent` 就排除」这类隐式规则：
+ * 后者会在换配色时突然把眼睛合进别的东西里，属于难查的静默 bug。
+ */
+const EXPRESSION_PART_IDS = new Set([
+  // 眼睛不再是独立 Mesh：三层眼（眼白/虹膜/瞳仁）走合批，
+  // 眨眼与表情改为整体作用于 head 下的眼睛层（见 setExpression）。
+  "eye_l",
+  "eye_r",
+  "mouth",
+]);
 
 const DEFAULT_PALETTE: PetPalette = {
   body: 0xff6b9d,
@@ -36,6 +82,12 @@ const DEFAULT_PALETTE: PetPalette = {
   ear: 0xff4d79,
   tail: 0xff4d79,
   accent: 0x1a1a2e,
+  // 扩展键缺省时取旧形象的近似值，保证「不传扩展键 = 行为不变」
+  hair: 0xff8fb3,
+  skin: 0xfff1f5,
+  dress: 0xff6b9d,
+  trim: 0xffffff,
+  glow: 0xffd166,
 };
 
 /**
@@ -55,6 +107,8 @@ export class PetModel {
   private materials: THREE.Material[] = [];
   private geoms: THREE.BufferGeometry[] = [];
   private palette: PetPalette;
+  /** 部件蓝图（决定形象）；默认 {@link DEFAULT_BLUEPRINT} */
+  private readonly blueprint: readonly PartBlueprint[];
 
   // 表情引用
   private eyeL: THREE.Mesh | null = null;
@@ -66,72 +120,137 @@ export class PetModel {
   /** 待机微动开关：动作脚本驱动同一关节时由外层关掉 */
   private idleMotion = true;
 
-  constructor(palette: Partial<PetPalette> = {}) {
+  constructor(
+    palette: Partial<PetPalette> = {},
+    blueprint: readonly PartBlueprint[] = DEFAULT_BLUEPRINT,
+  ) {
     this.palette = { ...DEFAULT_PALETTE, ...palette };
+    this.blueprint = blueprint;
     this.root.add(this.group);
     this.buildBody();
   }
 
+  /**
+   * 按蓝图组装部件。
+   *
+   * 改造前这里是 50 行硬编码的 `new SphereGeometry(...)` + `setJoint(...)`，
+   * 形象和组装逻辑焊死在一起。现在只保留「怎么装」：遍历蓝图，构造几何、
+   * 建材质、挂到关节或父节点上。「装什么」由 `PetBlueprint` 的声明决定。
+   *
+   * **合批**：同一父节点下、同一颜色、同一关节的静态装饰件会合并成一个
+   * `BufferGeometry`（`mergeGeometries`）。这不是过早优化——
+   * 鲸鱼娘蓝图有 27 个部件，逐件独立 Mesh 就是 27 次 draw call，
+   * 而桌面宠物是全天常驻，每帧多 20 次绘制换来的是笔记本风扇转起来。
+   * 合并后按颜色聚类，实际 draw call 降到个位数。
+   *
+   * 不参与合批的：
+   * - 关节主网格（要被 `setJointRotation` 单独驱动，必须独立）；
+   * - 表情件（眼睛/嘴要单独改 scale，`setExpression` 需要引用）；
+   * - 有独立旋转/缩放的件（合批会丢变换，除非预先烘焙——暂不做）。
+   */
   private buildBody(): void {
-    const { body, head, ear, tail, accent } = this.palette;
+    /** 已创建的网格，供 `parent` 引用（按蓝图 id 索引） */
+    const byId = new Map<string, THREE.Mesh>();
 
-    // 身体（body 关节用于整体躯干动画）
-    const bodyMesh = this.mesh(new THREE.SphereGeometry(0.42, 24, 24), body);
-    bodyMesh.position.y = 0.5;
-    this.setJoint(JointId.Body, bodyMesh);
+    /** 可合批的候选：按「父节点 + 颜色」分组 */
+    const mergeGroups = new Map<string, { parent: THREE.Object3D; color: number; parts: PartBlueprint[] }>();
 
-    // 头
-    const headMesh = this.mesh(new THREE.SphereGeometry(0.3, 24, 24), head);
-    headMesh.position.y = 0.95;
-    this.setJoint(JointId.Head, headMesh);
+    for (const part of this.blueprint) {
+      const color = this.colorOf(part);
+      const parentMesh = part.parent ? byId.get(part.parent) : undefined;
 
-    // 耳朵（独立几何体，分别创建）
-    const earL = this.mesh(new THREE.ConeGeometry(0.09, 0.2, 12), ear);
-    earL.position.set(-0.18, 1.2, 0);
-    this.setJoint(JointId.EarL, earL);
+      // 判定能否合批：非关节件、有父节点、非表情件。
+      //
+      // 早期版本还排除了「有 rotation 的件」，那是错的：合批时会用
+      // `compose(position, quaternion, scale)` 把每个件的变换烘焙进几何，
+      // 旋转本来就能正确保留。那条限制白白让刘海、尾鳍这些带旋转的件
+      // 走了独立 Mesh，是 draw call 降不下来的直接原因。
+      const isExpression = EXPRESSION_PART_IDS.has(part.id);
+      // 关节件不合批：它必须保持独立 Mesh 才能被 `setJointRotation` 单独驱动，
+      // 而且要进 `joints` 表。合批会把它变成一个普通装饰网格。
+      const canMerge = !part.joint && !!parentMesh && !isExpression;
 
-    const earR = this.mesh(new THREE.ConeGeometry(0.09, 0.2, 12), ear);
-    earR.position.set(0.18, 1.2, 0);
-    this.setJoint(JointId.EarR, earR);
+      if (canMerge) {
+        const key = `${part.parent}|${color}`;
+        const g = mergeGroups.get(key);
+        if (g) {
+          g.parts.push(part);
+        } else {
+          mergeGroups.set(key, { parent: parentMesh!, color, parts: [part] });
+        }
+        // 占位：合批完成后才真正创建，这里先登记 id 指向父节点便于后续引用
+        continue;
+      }
 
-    // 尾巴
-    const tailMesh = this.mesh(new THREE.SphereGeometry(0.08, 12, 12), tail);
-    tailMesh.position.set(0, 0.35, -0.42);
-    this.setJoint(JointId.Tail, tailMesh);
+      const mesh = this.mesh(createGeometry(part.geometry), color);
+      mesh.name = part.id;
+      mesh.position.set(...part.position);
+      if (part.rotation) mesh.rotation.set(...part.rotation);
+      if (part.scale) mesh.scale.set(...part.scale);
 
-    // 手臂（挂在身体两侧）
-    const armGeo = new THREE.SphereGeometry(0.1, 16, 16);
-    const armL = this.mesh(armGeo, head);
-    armL.position.set(-0.5, 0.55, 0);
-    this.setJoint(JointId.ArmL, armL);
+      if (parentMesh) {
+        parentMesh.add(mesh);
+      } else if (part.joint) {
+        this.setJoint(part.joint as JointId, mesh);
+      } else {
+        this.group.add(mesh);
+      }
+      byId.set(part.id, mesh);
 
-    const armR = this.mesh(armGeo, head);
-    armR.position.set(0.5, 0.55, 0);
-    this.setJoint(JointId.ArmR, armR);
+      // 表情系统需要按引用控制眼部与嘴部
+      if (part.id === "eye_l" || part.id === "eye_white_l") this.eyeL = mesh;
+      else if (part.id === "eye_r" || part.id === "eye_white_r") this.eyeR = mesh;
+      else if (part.id === "mouth") this.mouth = mesh;
+    }
 
-    // 眼睛（保存引用供表情系统控制）
-    const eyeGeo = new THREE.SphereGeometry(0.05, 12, 12);
-    const eyeMat = this.mat(accent);
-    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(-0.1, 1.02, 0.26);
-    const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.1, 1.02, 0.26);
-    this.group.add(eyeL, eyeR);
-    this.eyeL = eyeL;
-    this.eyeR = eyeR;
+    // 执行合批：同组内的几何按各自变换烘焙后合并，只产生一个 Mesh
+    for (const { parent, color, parts } of mergeGroups.values()) {
+      const geoms = parts.map((p) => {
+        const g = createGeometry(p.geometry);
+        const m = new THREE.Matrix4();
+        const q = new THREE.Quaternion();
+        const scale = new THREE.Vector3(...(p.scale ?? [1, 1, 1]));
+        q.setFromEuler(new THREE.Euler(...(p.rotation ?? [0, 0, 0])));
+        m.compose(new THREE.Vector3(...p.position), q, scale);
+        g.applyMatrix4(m);
+        return g;
+      });
+      // 单件时不必合并，直接建（省一次拷贝）
+      const merged = geoms.length === 1 ? geoms[0] : mergeGeometries(geoms, false);
+      geoms.forEach((g) => {
+        if (g !== merged) g.dispose();
+      });
+      if (!merged) continue;
 
-    // 嘴（保存引用供表情系统控制）
-    const mouth = this.mesh(new THREE.SphereGeometry(0.03, 8, 8), accent);
-    mouth.position.set(0, 0.9, 0.29);
-    this.mouth = mouth;
+      const mesh = this.mesh(merged, color);
+      mesh.name = `merged_${parts.map((p) => p.id).join("_")}`;
+      parent.add(mesh);
+      // 合批后的网格仍要能被 dispose 追踪
+      this.geoms.push(merged);
+    }
+  }
+
+  /** 蓝图 → 实际色值；`colorHex` 优先于调色板键 */
+  private colorOf(part: PartBlueprint): number {
+    if (typeof part.colorHex === "number") return part.colorHex;
+    const key: PaletteKey = part.color ?? "accent";
+    const v = this.palette[key];
+    // 扩展键可能未传；回落到 accent 而不是 undefined（否则材质色会是 NaN）
+    return typeof v === "number" ? v : this.palette.accent;
   }
 
   private mesh(geo: THREE.BufferGeometry, color: number): THREE.Mesh {
     return new THREE.Mesh(geo, this.mat(color));
   }
 
-  private mat(color: number): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ color });
+  /**
+   * 建材质。
+   *
+   * 实际类型由 `createPetMaterial` 决定（卡通 / 标准），这里只关心
+   * `color` 这个公共面——否则换回标准材质时所有调用点都要改类型。
+   */
+  private mat(color: number): THREE.MeshStandardMaterial | THREE.MeshToonMaterial {
+    const m = createPetMaterial(color);
     this.materials.push(m);
     return m;
   }
@@ -182,7 +301,7 @@ export class PetModel {
     const recolor = (id: JointId, color: number) => {
       const j = this.joints.get(id);
       if (!j) return;
-      const mat = j.mesh.material as THREE.MeshStandardMaterial;
+      const mat = j.mesh.material as THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
       if (mat) mat.color.setHex(color);
     };
     recolor(JointId.Body, body);

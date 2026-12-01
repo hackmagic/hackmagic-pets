@@ -158,7 +158,7 @@ export function PetWindow() {
         const intent = scene.parser.parseVoice(text);
         if (!intent) return;
         if (intent.domain === "command") scene.commands.execute("voice", text);
-        else if (intent.action === "dance") scene.actions.playById("dance");
+        else if (intent.action === "dance") scene.runtime.playAction("dance");
         else if (intent.domain === "music") usePetStore.getState().setMusicPlaying(true);
         else if (intent.action === "quiet_mode") void update({ quiet: true });
       },

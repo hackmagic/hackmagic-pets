@@ -29,6 +29,23 @@ function makeScene(mountEl: HTMLElement) {
   return scene;
 }
 
+/**
+ * 给「绕过构造器」的 scene 塞一个运行时桩。
+ *
+ * 改造前这里 defineProperty 的是 `actions.playById`；现在链路口径是
+ * `runtime.playAction`，桩要跟着换，否则测的是一条已经不存在的路径。
+ */
+function stubRuntime(scene: PetScene, onPlay: (id: string) => void) {
+  Object.defineProperty(scene, "runtime", {
+    value: {
+      playAction: (id: string) => {
+        onPlay(id);
+        return true;
+      },
+    },
+  });
+}
+
 describe("PetScene 气泡", () => {
   it("瞬时气泡 4 秒后自动移除", () => {
     vi.useFakeTimers();
@@ -195,9 +212,7 @@ describe("PetScene 动画提示映射", () => {
     const scene = makeScene(host);
     // 引擎未来新增 hint 时，旧版宠物应安静降级
     const played: string[] = [];
-    Object.defineProperty(scene, "actions", {
-      value: { playById: (id: string) => played.push(id) },
-    });
+    stubRuntime(scene, (id) => played.push(id));
 
     scene.playHint("some_future_hint");
     expect(played).toEqual(["idle"]);
@@ -207,9 +222,7 @@ describe("PetScene 动画提示映射", () => {
     const host = document.createElement("div");
     const scene = makeScene(host);
     const played: string[] = [];
-    Object.defineProperty(scene, "actions", {
-      value: { playById: (id: string) => played.push(id) },
-    });
+    stubRuntime(scene, (id) => played.push(id));
 
     scene.playHint("alert");
     scene.playHint("thinking");
