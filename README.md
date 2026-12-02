@@ -79,6 +79,7 @@ hackmagic-pets/
 | **用户** | [使用手册](docs/user-manual.md) |
 | **测试/状态** | [测试指南](docs/testing-guide.md) · [进度报告](docs/progress-report.md) · [实现记录](docs/implementation.md) |
 | **跨端** | [设备桥接协议](docs/device-bridge-protocol.md)（移动 App / 桌面摆件） |
+| **玩法** | [宠物 × 本地小游戏](docs/pet-game-prd.md)（游戏内置客户端，宠物自主游玩 / 玩家操控） |
 
 > 完整索引见 [docs/README.md](docs/README.md)
 
