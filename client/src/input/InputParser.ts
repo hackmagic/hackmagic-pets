@@ -84,12 +84,22 @@ export class InputParser {
 
   /** 解析键盘 → 命令意图 */
   parseKey(key: string): ParsedIntent | null {
+    // 与 CommandSystem 的预设命令一一对应（action 名也保持一致）。
+    // 键盘事件最终由 PetScene 交给 CommandSystem.execute("key", key) 匹配，
+    // 这里返回非空 intent 是「该键属于快速命令」的门禁。
     const map: Record<string, string> = {
       d: "dance",
       s: "music_toggle",
       m: "music_box",
-      q: "quiet",
+      q: "set_quiet",
       i: "idle",
+      t: "set_mischief",
+      h: "greet",
+      z: "sleep",
+      j: "jump",
+      c: "clear_icons",
+      f: "feed",
+      p: "pat",
     };
     const action = map[key.toLowerCase()];
     if (!action) return null;

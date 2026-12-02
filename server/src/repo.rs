@@ -96,6 +96,16 @@ pub trait Repository:
 {
 }
 
+/// 管理后台看板计数。由仓储层直接提供，避免路由层读进程内 HashMap
+/// 导致 PG 模式下统计恒 0。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RepoStats {
+    pub users: usize,
+    pub assets: usize,
+    pub orders: usize,
+    pub licenses: usize,
+}
+
 // ============================================================
 // 内存实现（降级）
 // ============================================================
@@ -141,6 +151,15 @@ impl MemoryRepo {
             for a in assets {
                 map.insert(a.id.clone(), a);
             }
+        }
+    }
+
+    pub async fn stats(&self) -> RepoStats {
+        RepoStats {
+            users: self.users.lock().unwrap().len(),
+            assets: self.assets.lock().unwrap().len(),
+            orders: self.orders.lock().unwrap().len(),
+            licenses: self.licenses.lock().unwrap().len(),
         }
     }
 }
@@ -354,6 +373,27 @@ pub struct PgRepo {
 impl PgRepo {
     pub fn new(pool: PgPool) -> Self {
         PgRepo { pool }
+    }
+
+    async fn count(&self, table: &str) -> usize {
+        // table 只来自下面硬编码的常量，不接受外部输入，无 SQL 注入面
+        let sql = format!("SELECT COUNT(*) FROM {table}");
+        sqlx::query_scalar::<_, i64>(&sql)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!("PG 统计查询 {table} 失败，按 0 处理: {e}");
+                0
+            }) as usize
+    }
+
+    pub async fn stats(&self) -> RepoStats {
+        RepoStats {
+            users: self.count("users").await,
+            assets: self.count("assets").await,
+            orders: self.count("orders").await,
+            licenses: self.count("licenses").await,
+        }
     }
 }
 
@@ -982,6 +1022,22 @@ impl Repo {
     }
 
     // ---------- 具体类型辅助方法（消除同名方法歧义） ----------
+
+    /// 看板统计：PG 与内存实现都从这里读数，路由层不再直接碰 HashMap
+    pub async fn stats(&self) -> RepoStats {
+        match &self.inner {
+            RepoInner::Pg(p) => p.stats().await,
+            RepoInner::Memory(m) => m.stats().await,
+        }
+    }
+
+    pub async fn list_users(&self) -> Vec<User> {
+        UserRepo::list(self).await
+    }
+
+    pub async fn list_assets(&self) -> Vec<Asset> {
+        AssetRepo::list(self).await
+    }
 
     pub async fn find_user(&self, id: &str) -> Option<User> {
         UserRepo::find_by_id(self, id).await

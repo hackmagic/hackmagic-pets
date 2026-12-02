@@ -1,11 +1,14 @@
 import { Lang, BindMode } from "../i18n/LanguageAdapter";
 import type { VoiceEngine } from "../voice/VoicePipeline";
+import type { PowerMode } from "../pet/Scheduler";
 
 /** 应用配置 */
 export interface AppConfig {
   lang: Lang;
   bindMode: BindMode;
   quietMode: boolean;
+  /** 渲染省电档位：high / balanced / saver（saver 锁 8fps + DPR 1） */
+  powerMode: PowerMode;
   /** 宠物语音朗读 */
   petVoice: boolean;
   /** 语音识别引擎：auto（优先浏览器）/ browser（仅浏览器）/ server（服务端 ASR，含本地 VAD 静音切分） */
@@ -30,6 +33,7 @@ export const defaultConfig: AppConfig = {
   lang: "zh-CN",
   bindMode: "dynamic",
   quietMode: false,
+  powerMode: "balanced",
   petVoice: false,
   voiceEngine: "auto",
   musicVolume: 0.8,
@@ -88,6 +92,8 @@ export class ConfigSystem {
       lang: patch.lang ?? base.lang,
       bindMode: patch.bindMode ?? base.bindMode,
       quietMode: patch.quietMode ?? base.quietMode,
+      // 导入旧配置（没有 powerMode 字段）时保持默认 balanced，不要写 undefined
+      powerMode: patch.powerMode ?? base.powerMode,
       petVoice: patch.petVoice ?? base.petVoice,
       voiceEngine: patch.voiceEngine ?? base.voiceEngine,
       musicVolume: patch.musicVolume ?? base.musicVolume,

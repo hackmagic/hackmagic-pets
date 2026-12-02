@@ -74,6 +74,20 @@ export function SettingsPanel({ config, onApply }: SettingsPanelProps) {
               </select>
             </div>
 
+            {/* 渲染省电档位：saver 锁 8fps + DPR 1 + 关阴影 */}
+            <div className="set-row">
+              <label>{t("settings.powerMode")}</label>
+              <select
+                className="sec-input set-select"
+                value={cfg.powerMode}
+                onChange={(e) => update({ powerMode: e.target.value as AppConfig["powerMode"] })}
+              >
+                <option value="high">{t("settings.powerHigh")}</option>
+                <option value="balanced">{t("settings.powerBalanced")}</option>
+                <option value="saver">{t("settings.powerSaver")}</option>
+              </select>
+            </div>
+
             {/* 宠物语音朗读 */}
             <div className="set-row">
               <label>{t("settings.petVoice")}</label>

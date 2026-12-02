@@ -279,21 +279,11 @@ pub struct ExtensionCount {
 }
 
 /// 最近文件统计（PRD 4.3.4，默认不含文件名与路径）。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentFileStats {
     pub total_files: u64,
     pub total_dirs: u64,
     pub ext_counts: Vec<ExtensionCount>,
-}
-
-impl Default for RecentFileStats {
-    fn default() -> Self {
-        Self {
-            total_files: 0,
-            total_dirs: 0,
-            ext_counts: Vec::new(),
-        }
-    }
 }
 
 /// 主动程度三档（PRD 2.1）。

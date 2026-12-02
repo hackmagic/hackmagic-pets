@@ -354,7 +354,8 @@ impl Store {
         Ok(())
     }
 
-    fn lock(&self) -> AssistResult<MutexGuard<'_, Connection>> {
+    ///  crate 内共享连接：自动化/记忆等模块在同一个 crate 里扩展 Store 能力。
+    pub(crate) fn lock(&self) -> AssistResult<MutexGuard<'_, Connection>> {
         self.conn.lock().map_err(|_| {
             AssistError::new(AssistCode::Internal, "数据库连接被占用，请稍后重试")
         })

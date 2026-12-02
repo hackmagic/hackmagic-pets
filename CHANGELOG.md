@@ -2,6 +2,39 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
 
+## [0.5.0] - 2026-12-02
+
+**按优先级补齐开发缺口。** 第一批：真实 3D 形象默认启用、快捷键打通、成长数据不再假造、管理后台统计改读仓储、动作日志桌面端落盘。第二批：PR-4 省电与性能面板、Stripe 真实支付、真库验证、AI 管家 M2–M4、跨端/硬件桥接。
+
+### 新增 / 修复（第二批，2026-12-02）
+- **PR-4**：新增 `AdaptiveDpr` 滞回决策器（慢帧 2s 降档、快帧 5s 升档）、设置面板三档省电（高/均衡/省电）、系统面板性能分区（实际/目标帧率、逻辑频率、状态推送、DPR、draw call、三角面、GPU 内存与降档记录）；省电档锁 8fps + DPR 1 + 关接触阴影；13 语言新增 15 个 key
+- **真实支付**：Stripe Checkout Session 下单返回真实 `pay_url`；新增 `/api/webhook/stripe` 做 `Stripe-Signature`（t + raw body HMAC）验签，仅 `payment_status=paid` 放货；生产禁用 mock；微信/支付宝仍显式 `channel_not_implemented`
+- **基础设施**：补齐 S3 AccessKey/SecretKey/Region 配置注入；把空壳 SigV4 换成完整 AWS4 签名（官方向量校验）；`localhost` MinIO 不再误降级本地文件；新增 `tools/verify-infra.sh` 与 4 个 `#[ignore]` 真库冒烟测试（PG/Redis/NATS/S3）
+- **AI 管家 M2**：习惯挖掘（固定时段/固定顺序，置信度阈值 0.5）、自动化 CRUD 与执行器（动作白名单、URL 域名授权、试运行零副作用、60s 幂等、连续 3 次失败自动停用、全局急停、逐步审计）
+- **AI 管家 M3**：候选→确认→长期记忆、检索排序（相关度+新近度+重要度，敏感默认排除）、默认拒绝的安全规则引擎（含审批与额度）、Agent Pack 导出（AGENTS.md/memory.json/rules.yaml/workflows/manifest）
+- **AI 管家 M4**：托管 LLM 代理（JWT + 每日 token 配额）、精选目录后台 CRUD/发布签名/ETag 与审计、报告同步元数据；macOS 采集骨架（条件编译，非 mac 平台显式 Unsupported）
+- **跨端/硬件**：设备配对（token 只存 HMAC 摘要）、单调递增版本状态同步、指令白名单与幂等下发、ACK；协议文档 `docs/device-bridge-protocol.md`
+- 顺手清零 Tauri 侧 clippy 历史告警（`report.rs` / `types.rs` / `catalog` / `browser` / `desktop_pet` 等）
+
+### 新增 / 修复（第一批）
+- 默认启用鲸鱼娘 glb：`resolveGltfUrl()` 内置 `/models/whale-girl.glb`（`?gltf=none` 或 `VITE_PET_GLTF=none` 可关闭），加载失败降级几何体；`.env.example` 与文档同步
+- 键盘快捷键：补齐 `t/h/z/j/c/f/p` 映射、新增 `idle` 命令及 `dispatchCommand` 分支；修正 `q` 的 action 名为 `set_quiet`
+- 成长系统：`PetBehavior.onGrowth` 回写 `petCollectionStore` 并持久化 localStorage，切换宠物 / glTF 升级时恢复进度；移除硬编码等级与信任
+- 管理后台：`Repo::stats()` 统一 PG/内存计数，`admin.rs` 统计与用户/资源列表改读 Repository
+- 动作日志：新增 Tauri 命令 `pet_log_read` / `pet_log_write`，真实写入应用数据目录 `pet-logs/actions.json`（浏览器保留 localStorage 兜底）
+
+### 验证
+| 门禁 | 结果 |
+|------|------|
+| `npx tsc --noEmit` | 0 错误 |
+| `npm test` | **332 passed / 25 文件**（第一批 326 / 24） |
+| `npm run build` / `test:i18n` | 成功 / 13 语言 × **200 key** 一致 |
+| 服务端 `cargo clippy --all-targets -- -D warnings` | 零 warning |
+| 服务端 `cargo test --all-targets` | **98 passed / 4 ignored**（真库冒烟测试需 Docker） |
+| Tauri `cargo clippy --all-targets -- -D warnings` | 零 warning（历史告警已清零） |
+| Tauri `cargo test --all-targets` | **134 passed**（第一批 117） |
+| AI 服务 `pytest tests/` | **38 passed** |
+
 ## [0.4.0] - 2026-12-01
 
 **宠物有了真实 3D 资产。** 本期把宠物的渲染层整体重做：抽出运行时接口，让几何体形象与
@@ -77,7 +110,7 @@ glTF 骨骼模型可以互换；渲染帧率与逻辑步长解耦，待机功耗
 
 ### 已知限制
 
-- glb 资产需配 `VITE_PET_GLTF=/models/whale-girl.glb` 启用，未配置时降级几何体形象
+- 2026-12-02 起 glb 资产默认启用（`VITE_PET_GLTF` 未配置时走内置默认值 `/models/whale-girl.glb`），加载失败或 `?gltf=none` 时降级几何体形象
 - 省电 UI 与 dpr 自适应待后续 PR-4
 - DRACO / KTX2 解码器与 Tauri CSP 的 `script-src 'self'` 冲突（内部用 `blob:` worker），
   若后续启用压缩 glTF 应优先 meshopt

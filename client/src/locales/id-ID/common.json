@@ -183,5 +183,20 @@
   "music.rate": "Kecepatan pemutaran",
   "music.noTrack": "Impor musik dulu, lalu sesuaikan efek",
   "music.reset": "Setel ulang efek",
-  "log.dirSaved": "Direktori log diperbarui"
+  "log.dirSaved": "Direktori log diperbarui",
+  "settings.powerMode": "Mode hemat daya",
+  "settings.powerHigh": "Kualitas tinggi",
+  "settings.powerBalanced": "Seimbang",
+  "settings.powerSaver": "Hemat daya",
+  "sys.performance": "Kinerja",
+  "sys.resample": "Sampel ulang",
+  "sys.fps": "FPS aktual",
+  "sys.targetFps": "FPS target",
+  "sys.logicHz": "Langkah logika",
+  "sys.statePushes": "Push status",
+  "sys.dpr": "Skala render",
+  "sys.drawCalls": "Panggilan gambar",
+  "sys.triangles": "Segitiga",
+  "sys.gpuMemory": "Geometri / tekstur",
+  "sys.dprChanges": "Perubahan DPR"
 }

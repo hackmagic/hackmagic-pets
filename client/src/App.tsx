@@ -106,7 +106,11 @@ export default function App() {
     // 应用配置到场景
     const cfg = configRef.current.config;
     scene.musicBox.reset();
-    void cfg;
+    // 持久化的设置必须在启动时生效，不能等用户打开设置面板才应用
+    scene.music.setVolume(cfg.musicVolume);
+    scene.setVoiceEnabled(cfg.petVoice);
+    scene.setPowerMode(cfg.powerMode);
+    if (cfg.quietMode) usePetStore.getState().setQuietMode(true);
 
     return () => {
       scene.dispose();
@@ -248,6 +252,8 @@ export default function App() {
   const handleApplySettings = (cfg: AppConfig) => {
     sceneRef.current?.music.setVolume(cfg.musicVolume);
     sceneRef.current?.setVoiceEnabled(cfg.petVoice);
+    // 省电档位立即生效，不用重开应用
+    sceneRef.current?.setPowerMode(cfg.powerMode);
     // 语音识别方式（浏览器/服务端）立即生效于下一轮监听
     voiceRef.current.setEngine(cfg.voiceEngine);
   };

@@ -10,6 +10,8 @@
 
 pub mod activity;
 pub mod browser;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub mod macos;
 pub mod recent_files;
 pub mod software;
 

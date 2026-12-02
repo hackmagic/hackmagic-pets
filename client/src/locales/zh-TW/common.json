@@ -183,5 +183,20 @@
   "music.rate": "播放速度",
   "music.noTrack": "請先匯入音樂，再調整效果",
   "music.reset": "重設效果",
-  "log.dirSaved": "日誌目錄已更新"
+  "log.dirSaved": "日誌目錄已更新",
+  "settings.powerMode": "省電檔位",
+  "settings.powerHigh": "高畫質",
+  "settings.powerBalanced": "均衡",
+  "settings.powerSaver": "省電",
+  "sys.performance": "效能",
+  "sys.resample": "重新取樣",
+  "sys.fps": "實際幀率",
+  "sys.targetFps": "目標幀率",
+  "sys.logicHz": "邏輯步進",
+  "sys.statePushes": "狀態推送",
+  "sys.dpr": "渲染倍率",
+  "sys.drawCalls": "繪製呼叫",
+  "sys.triangles": "三角面",
+  "sys.gpuMemory": "幾何體 / 貼圖",
+  "sys.dprChanges": "倍率變更"
 }

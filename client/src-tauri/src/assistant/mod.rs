@@ -5,9 +5,11 @@
 //! - 调用大模型的逻辑在 `ai-service`，经 `llm_gateway` 统一出口，不在本模块内；
 //! - 前端通过 `commands` 暴露的 Tauri 命令访问，命令入参一律二次校验。
 
+pub mod automation;
 pub mod commands;
 pub mod consent;
 pub mod error;
+pub mod memory;
 pub mod report;
 pub mod store;
 pub mod types;

@@ -10,6 +10,7 @@ mod catalog;
 mod collectors;
 mod desktop_pet;
 mod paths;
+mod pet_log;
 mod scheduler;
 mod secrets;
 
@@ -85,6 +86,23 @@ pub fn run() {
             assistant_scheduler_upsert,
             assistant_scheduler_remove,
             assistant_scheduler_list,
+            // M2：习惯挖掘与自动化执行
+            assistant::automation::assistant_habits,
+            assistant::automation::assistant_automation_upsert,
+            assistant::automation::assistant_automation_list,
+            assistant::automation::assistant_automation_set_status,
+            assistant::automation::assistant_automation_run,
+            assistant::automation::assistant_automation_runs,
+            // M3：记忆、安全规则与 Agent Pack
+            assistant::memory::assistant_memory_candidates,
+            assistant::memory::assistant_memory_add_candidate,
+            assistant::memory::assistant_memory_confirm,
+            assistant::memory::assistant_memory_list,
+            assistant::memory::assistant_memory_delete,
+            assistant::memory::assistant_memory_recall,
+            assistant::memory::assistant_safety_rules_get,
+            assistant::memory::assistant_safety_rules_set,
+            assistant::memory::assistant_agent_pack_export,
             // 路径 / 导出 / 打开
             assistant_paths_info,
             assistant_export_file,
@@ -92,6 +110,9 @@ pub fn run() {
             assistant_open_path,
             // 平台信息
             assistant_platform_info,
+            // 宠物动作日志文件系统落盘
+            pet_log::pet_log_read,
+            pet_log::pet_log_write,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

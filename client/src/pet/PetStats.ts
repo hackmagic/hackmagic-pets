@@ -28,6 +28,17 @@ export interface PetRuntimeStats {
   skippedRenders: number;
   /** 最近一次生效的目标帧率（0 = 暂停） */
   targetFps: number;
+  /** 当前实际渲染倍率（已含自适应降档） */
+  dpr: number;
+  /** 最近一次渲染的 draw call 数 */
+  drawCalls: number;
+  /** 最近一次渲染的三角面数 */
+  triangles: number;
+  /** WebGL 内存计数：几何体 / 贴图 */
+  geometries: number;
+  textures: number;
+  /** DPR 降档记录（含升档，供性能面板与日志留痕） */
+  dprChanges: Array<{ at: number; from: number; to: number; avgFrameMs: number }>;
   /** 统计起点（performance.now） */
   since: number;
 }
@@ -38,6 +49,12 @@ export const petStats: PetRuntimeStats = {
   statePushes: 0,
   skippedRenders: 0,
   targetFps: 0,
+  dpr: 1,
+  drawCalls: 0,
+  triangles: 0,
+  geometries: 0,
+  textures: 0,
+  dprChanges: [],
   since: typeof performance !== "undefined" ? performance.now() : 0,
 };
 

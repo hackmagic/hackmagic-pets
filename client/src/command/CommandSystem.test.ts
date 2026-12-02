@@ -3,8 +3,16 @@ import { CommandSystem } from "./CommandSystem";
 import type { QuickCommand } from "./CommandTypes";
 
 describe("CommandSystem", () => {
-  it("默认注册 13 条快速命令", () => {
-    expect(new CommandSystem().list).toHaveLength(13);
+  it("默认注册 14 条快速命令", () => {
+    expect(new CommandSystem().list).toHaveLength(14);
+  });
+
+  it("i 键回到待机已注册", () => {
+    const sys = new CommandSystem();
+    const executor = vi.fn(() => true);
+    sys.setExecutor(executor);
+    expect(sys.execute("key", "i")).toBe(true);
+    expect(executor).toHaveBeenCalledWith("idle", {});
   });
 
   it("match 按键触发（大小写不敏感）", () => {
@@ -74,7 +82,7 @@ describe("CommandSystem", () => {
       action: "dance_custom",
     };
     sys.register(cmd);
-    expect(sys.list).toHaveLength(13);
+    expect(sys.list).toHaveLength(14);
     expect(sys.match("key", "x")?.action).toBe("dance_custom");
   });
 
@@ -89,7 +97,7 @@ describe("CommandSystem", () => {
       interrupt: { mode: "none", by: "all" },
       action: "custom_extra",
     });
-    expect(sys.list).toHaveLength(14);
+    expect(sys.list).toHaveLength(15);
     expect(sys.match("key", "y")?.id).toBe("custom-extra");
   });
 });

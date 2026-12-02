@@ -67,12 +67,20 @@ services:
       NATS_URL: nats://nats:4222
       S3_ENDPOINT: http://minio:9000
       S3_BUCKET: hackmagic-pets
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_REGION: ${S3_REGION:-auto}
+      CDN_BASE: ${CDN_BASE:-http://localhost:9000/hackmagic-pets}
       # 生产环境必须显式提供强密钥（≥32 字符），否则服务拒绝启动
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
       # 未配置则不创建管理员账号（不再有默认口令）
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@hackmagic.com}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      # Stripe Checkout：配置 STRIPE_SECRET_KEY 后走真实支付；回调需单独配 whsec_ 密钥
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-http://localhost:1420/#/pay/success?session_id={CHECKOUT_SESSION_ID}}
+      PAYMENT_CANCEL_URL: ${PAYMENT_CANCEL_URL:-http://localhost:1420/#/pay/cancel}
       # 支付渠道：生产必须配置真实渠道，否则 Mock 渠道被禁用
       WECHAT_MCH_ID: ${WECHAT_MCH_ID:-}
       ALIPAY_APP_ID: ${ALIPAY_APP_ID:-}

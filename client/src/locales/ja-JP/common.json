@@ -183,5 +183,20 @@
   "music.rate": "再生速度",
   "music.noTrack": "先に音楽をインポートしてからエフェクトを調整してください",
   "music.reset": "エフェクトをリセット",
-  "log.dirSaved": "ログディレクトリを更新しました"
+  "log.dirSaved": "ログディレクトリを更新しました",
+  "settings.powerMode": "省電力モード",
+  "settings.powerHigh": "高画質",
+  "settings.powerBalanced": "バランス",
+  "settings.powerSaver": "省電力",
+  "sys.performance": "パフォーマンス",
+  "sys.resample": "再サンプリング",
+  "sys.fps": "実測FPS",
+  "sys.targetFps": "目標FPS",
+  "sys.logicHz": "ロジック更新",
+  "sys.statePushes": "状態通知",
+  "sys.dpr": "描画倍率",
+  "sys.drawCalls": "描画呼び出し",
+  "sys.triangles": "三角形数",
+  "sys.gpuMemory": "ジオメトリ / テクスチャ",
+  "sys.dprChanges": "DPR変更"
 }

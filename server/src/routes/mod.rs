@@ -2,6 +2,8 @@
 
 pub mod admin;
 pub mod ai;
+pub mod assistant;
+pub mod device;
 pub mod assets;
 pub mod auth;
 pub mod health;

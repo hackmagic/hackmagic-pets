@@ -34,12 +34,20 @@ pub struct Config {
     pub jwt_expires_hours: i64,
     pub s3_endpoint: String,
     pub s3_bucket: String,
+    /// S3 访问密钥；与 endpoint 同时配置才启用真实对象存储
+    pub s3_access_key: String,
+    pub s3_secret_key: String,
+    pub s3_region: String,
+    pub cdn_base: String,
     pub admin_email: String,
     /// 管理员初始密码；None 表示不创建管理员账号
     pub admin_password: Option<String>,
     /// 支付回调 HMAC-SHA256 密钥（`PAYMENT_WEBHOOK_SECRET`）。
     /// 未配置时：真实渠道回调一律拒绝（503），绝不退化为「非空即通过」。
     pub payment_webhook_secret: Option<String>,
+    /// Stripe 官方回调签名密钥（`STRIPE_WEBHOOK_SECRET`，形如 `whsec_...`）。
+    /// 与自家渠道的 `PAYMENT_WEBHOOK_SECRET` 分开，避免两种签名串混用。
+    pub stripe_webhook_secret: Option<String>,
     /// CORS 允许来源白名单（完全匹配）
     pub cors_allowed_origins: Vec<String>,
 }
@@ -87,9 +95,14 @@ impl Config {
             jwt_expires_hours: expires,
             s3_endpoint: get("S3_ENDPOINT", "http://localhost:9000"),
             s3_bucket: get("S3_BUCKET", "hackmagic-pets"),
+            s3_access_key: get("S3_ACCESS_KEY", ""),
+            s3_secret_key: get("S3_SECRET_KEY", ""),
+            s3_region: get("S3_REGION", "auto"),
+            cdn_base: get("CDN_BASE", ""),
             admin_email: get("ADMIN_EMAIL", "admin@hackmagic.com"),
             admin_password: get_opt("ADMIN_PASSWORD"),
             payment_webhook_secret: get_opt("PAYMENT_WEBHOOK_SECRET"),
+            stripe_webhook_secret: get_opt("STRIPE_WEBHOOK_SECRET"),
             cors_allowed_origins,
         }
     }

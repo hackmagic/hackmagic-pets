@@ -89,18 +89,14 @@ async fn create_order(
 
     // 未支付：渠道未实现 / 生产环境未配置渠道属于服务端问题 → 503，且**不落单**。
     if !payment_result.paid {
+        // 任何 reason 都表示服务端无法完成支付（未实现 / 未配置 / 渠道 API 失败），
+        // 一律 503 且不落单。只有 reason=None + pay_url 的 Stripe 会话才会
+        // 走下面的 Pending 分支，等待验签回调放货。
         if let Some(reason) = payment_result.reason.as_deref() {
-            if reason == crate::payment::REASON_CHANNEL_NOT_IMPLEMENTED
-                || reason == crate::payment::REASON_PAYMENT_UNCONFIGURED
-            {
-                return Err(ApiError::ServiceUnavailable {
-                    message: format!(
-                        "支付渠道 {} 不可用，未创建订单",
-                        payment_result.provider
-                    ),
-                    reason: reason.to_string(),
-                });
-            }
+            return Err(ApiError::ServiceUnavailable {
+                message: format!("支付渠道 {} 不可用，未创建订单", payment_result.provider),
+                reason: reason.to_string(),
+            });
         }
     }
 

@@ -183,5 +183,20 @@
   "music.rate": "播放速度",
   "music.noTrack": "请先导入音乐，再调节效果",
   "music.reset": "重置效果",
-  "log.dirSaved": "日志目录已更新"
+  "log.dirSaved": "日志目录已更新",
+  "settings.powerMode": "省电档位",
+  "settings.powerHigh": "高画质",
+  "settings.powerBalanced": "均衡",
+  "settings.powerSaver": "省电",
+  "sys.performance": "性能",
+  "sys.resample": "重新采样",
+  "sys.fps": "实际帧率",
+  "sys.targetFps": "目标帧率",
+  "sys.logicHz": "逻辑步进",
+  "sys.statePushes": "状态推送",
+  "sys.dpr": "渲染倍率",
+  "sys.drawCalls": "绘制调用",
+  "sys.triangles": "三角面",
+  "sys.gpuMemory": "几何体 / 贴图",
+  "sys.dprChanges": "倍率变更"
 }

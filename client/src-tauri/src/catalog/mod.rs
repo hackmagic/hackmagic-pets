@@ -180,7 +180,7 @@ fn stage_ok(entry: &CatalogEntry, profile: &Profile) -> bool {
     let Some(stage) = profile.stage else {
         return true;
     };
-    entry.stages.is_empty() || entry.stages.iter().any(|s| *s == stage)
+    entry.stages.is_empty() || entry.stages.contains(&stage)
 }
 
 /// 只有软件条目谈得上「已安装」：资源、课程、模板写的是网页，

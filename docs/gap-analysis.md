@@ -16,6 +16,26 @@
 
 ---
 
+## 2026-12-02 复核更新（以本节为准）
+
+> 下方正文保留 2026-10-19 的历史盘点；本轮按用户要求把剩余开发项批量推进后，以下条目的状态已变化。
+
+| 条目 | 原状态 | 现状态 | 证据 |
+|------|--------|--------|------|
+| 真实支付渠道 | 🟡 全部占位 | 🟡 Stripe 已接入 | `payment.rs` 真实 Checkout Session + `webhook.rs` Stripe-Signature 验签；微信/支付宝仍显式未实现（需商户证书） |
+| PR-4 省电 UI / dpr 自适应 | 🟡 待做 | ✅ 已实现 | `AdaptiveDpr.ts` + 设置面板三档 + 系统面板性能分区 |
+| S3 真库 | 🟡 localhost 假降级 | 🟡 代码已修、真库未跑 | 完整 AWS4 签名 + 密钥接线；`tools/verify-infra.sh` 与 4 个 `#[ignore]` 测试；本机 Docker daemon 未运行 |
+| 计划任务真实落盘 | ❌ | ❌ 未变 | `scheduler.rs` 仍只校验参数并返回平台不支持，M2 自动化执行器已落库但系统计划任务未接 |
+| 习惯总结与自动化建议 | ❌ | ✅ 已实现 | `assistant/automation.rs`：习惯挖掘 + CRUD + 白名单执行 + 审计 + 防重入 |
+| 记忆分层与 Agent Pack | ❌ | ✅ 已实现 | `assistant/memory.rs`：候选确认、检索、默认拒绝规则、导出（敏感默认排除） |
+| 托管代理与配额计费 | ❌ | 🟡 已实现接口 | `routes/assistant.rs`；需 PG + `AI_API_KEY`；目录签名仍为 HMAC，正式上线需非对称 |
+| macOS / Linux 采集 | 🟡 | 🟡 macOS 骨架 | `collectors/macos.rs` 条件编译实现 mdfind 应用采集与 Safari 路径推导；Safari 解析仍标记 partial |
+| 移动端 / 实体硬件 | ❌ 未规划 | 🟡 桥接契约已实现 | `routes/device.rs` + `docs/device-bridge-protocol.md`；RN App 与固件本体未开发 |
+
+**仍未完成**：微信/支付宝真实渠道、系统计划任务落盘、目录非对称签名、RN App / 固件、真库实测（需启动 Docker）、S 级第二人复核签字（按用户要求跳过门禁）。
+
+---
+
 ## 一、服务端
 
 ### 1.1 已接入并被业务消费的基础设施
@@ -38,7 +58,7 @@
 
 | 项 | 状态 | 未完成 |
 |----|------|--------|
-| 管理后台统计 | 🟡 | `admin.rs:25-28` 仍读 `state.users/assets/orders/licenses` HashMap 计数 → PG 模式下统计恒 0 |
+| 管理后台统计 | ✅ 已修（2026-12-02） | 新增 `Repo::stats()`；`admin.rs` 统计/用户/资源列表统一 repo 优先，PG 模式读真实表 |
 | 我的收藏 | ❌ | `favorites.rs:51` 读 `state.store_items`，但 `store.rs` 发布时只写 `repo`，**全仓无 `state.store_items` 写入点** → 收藏列表恒为空 |
 | 宠物云记忆/云同步 | ❌ | `pet_memory.rs` 全部读写 `state.pet_*` HashMap（9 处），`repo.rs` 中 grep `pet` **零命中**；`migrations/001_init.sql:128,139` 建了表却无代码写入 → **重启即丢（S 级）** |
 | 监控请求指标 | 🟡 | `monitor.rs:116` `record_request()` **全仓无调用点** → `http_requests_total` 恒 0（订单/AI/商店购买/语音 ASR 计数有调用点，正常） |
@@ -68,8 +88,10 @@
 > **2026-11-30 二次决策：用户选定路线 B（glTF），PR-2 已恢复并完成「管线」部分。**
 > - `GltfPetRuntime` 已实现 `PetRuntime` 接口，与几何体实现可互换；
 > - 骨骼名归一化、超限校验、尺寸归一化、AnimationMixer、dispose 全链路真机验证通过；
-> - **仍缺真实模型资产**：`client/public/models/test-pet.glb` 是程序化 fixture，不是鲸鱼娘。
->   需要美术产出 glb（≤30k 面、≤7 关节命名规范、≤4 材质），配置 `VITE_PET_GLTF` 即启用。
+> - **真实模型资产已接入并默认启用（2026-12-02）**：`client/public/models/whale-girl.glb`
+>   （27988 面 / 7 骨骼 / 7 个动作 clip / 3 张贴图），`resolveGltfUrl()` 内置默认地址，
+>   加载失败自动降级几何体；`test-pet.glb` 仅作程序化测试 fixture。
+>   如需关闭：`VITE_PET_GLTF=none` 或 `?gltf=none`。
 >
 > 原路线 1（程序化几何体）的成果保留：卡通着色、环境贴图、相机与色调映射、帧率调度均与运行时实现无关，
 > 两种实现共用。几何体形象（`WhaleGirlBlueprint`）继续作为 **glTF 缺失时的兜底**。
@@ -98,7 +120,7 @@
 |----|------|
 | 鼠标/点击/键盘手势 | ✅ 已实现（单击/双击/长按/拖拽/甩动） |
 | 手势名一致性 | ✅ 已修（`InputManager.ts:98` 发 `tap`/`doubleTap`，`PetScene.ts:287-288` 已按同名判定并 `playById("spin")`） |
-| **键盘快捷键覆盖** | 🟡 `InputParser.ts:86-103` 仅映射 `d/s/m/q/i` 5 键（其中 `i`→`idle` 在 `dispatchCommand` 无分支，实际无效）；`CommandSystem` 已注册 `t/h/z/j/c/f/p` 7 个命令但**键盘未绑定** → 只能从命令面板或语音触发 |
+| **键盘快捷键覆盖** | ✅ 已修（2026-12-02）：`InputParser.parseKey()` 覆盖全部 12 个键（`d/s/m/q/i/t/h/z/j/c/f/p`），`CommandSystem` 新增 `idle` 命令，`PetScene.dispatchCommand()` 补齐 `idle` 分支；`q` 的 action 名统一为 `set_quiet` |
 | 触摸专用逻辑 | ❌ 仅类型声明，无独立实现 |
 | 鼠标轨迹→情绪/注意力推断 | ❌ 只算 speed |
 | 图片/视频输入采集（抽帧/上传） | ❌ 完全缺失 |
@@ -147,14 +169,14 @@
 | 项 | 状态 |
 |----|------|
 | 多宠物切换 + 换肤 | ✅ 已实现（`PetSelector.tsx` + `App.tsx` 下载换肤） |
-| 成长等级/信任度数据 | 🟡 切换真实，但 `petCollectionStore.ts:22-47` 的 level 3/1/2、trust 55/10/30 是**硬编码假数据**，与 `PetBehavior.gainTrust/computeLevel` 无同步 |
+| 成长等级/信任度数据 | ✅ 已修（2026-12-02）：去掉硬编码假数据，`PetBehavior.onGrowth` → `petCollectionStore.updateGrowth`（localStorage 持久化），切换宠物和 glTF 升级时恢复；等级按信任阈值重算 |
 
 ### 10. 宠物动作日志
 | 项 | 状态 |
 |----|------|
 | 记录 / 查询 / 过滤 / TXT+JSON 导出 | ✅ 已实现（13 条单测） |
 | 目录配置接线 | ✅ 已修（`App.tsx:317` `onSetLogDir={(dir) => actionLog.setLogDir(dir)}`，按钮不再空操作） |
-| 真实文件系统落盘 | 🟡 `PetActionLog.persist()` 批量写 **浏览器 `localStorage`**（`STORAGE_KEY`），非真实文件系统；Tauri/Node 的 fs 写入未接入 |
+| 真实文件系统落盘 | ✅ 已修（2026-12-02）：新增 Tauri 命令 `pet_log_read` / `pet_log_write`，固定写入应用数据目录 `pet-logs/actions.json`（临时文件 + 原子替换，前端不能指定路径）；浏览器仍写 localStorage |
 
 ---
 
@@ -198,7 +220,7 @@
 | **宠物云记忆/跨设备同步** | ❌ **S 级**：表设计有（`pet_memories`/`pet_profiles`）、接口有，但服务端纯 HashMap 无持久化 → 重启即丢 |
 | 数字遗产/传承 | 🟡 接口已实现（`/api/pet/legacy` + `/legacy/import`），但底层同为 HashMap，重启即丢 |
 | 情感/成长系统（信任度/亲密度） | 🟡 `PetBehavior` 有真实 gainTrust/computeLevel，但多宠物列表数据未同步（见二.9） |
-| 多宠物/宠物社交 | 🟡 切换与换肤真实，成长数据硬编码；无社交能力 |
+| 多宠物/宠物社交 | 🟡 切换/换肤/成长数据已打通；无社交能力 |
 | 移动端/实体硬件 | ❌ 未规划 |
 | 付费墙接入客户端 | ❌ 商店购买是模拟支付，客户端无订阅状态管理 |
 
@@ -209,14 +231,14 @@
 ### P0（必须先做——消除 S 级数据丢失）
 1. **宠物云记忆/数字遗产接 repo + `001_init.sql` 已有表**，做真实落库
 2. **收藏列表接 repo**：`favorites.rs` 改读 `repo`（`state.store_items` 无写入点，恒为空）
-3. **管理后台统计改读 repo**（PG 模式下不再恒 0）
+3. ~~管理后台统计改读 repo~~ ✅ 2026-12-02 完成（PG 模式下不再恒 0）
 4. **补 `record_request()` 调用点**（中间件层），恢复 `http_requests_total`
 
 ### P1（体验闭环）
-5. 快捷键：把 `CommandSystem` 已注册的 7 个命令在 `InputParser.parseKey()` 补齐（或明确只保留 4 键并同步文档）
-6. 多宠物成长数据与 `PetBehavior` 打通（`petCollectionStore` 硬编码假数据）
-7. 动作日志 `persist()` 接 Tauri/FS 真实写入（当前为 localStorage）
-8. 唯一绑定模式的 UI 切换补全
+5. ~~快捷键：把 7 个命令在 `InputParser.parseKey()` 补齐~~ ✅ 2026-12-02 完成（含 `idle` 命令与分发分支）
+6. ~~多宠物成长数据与 `PetBehavior` 打通~~ ✅ 2026-12-02 完成（含 localStorage 持久化）
+7. ~~动作日志 `persist()` 接 Tauri/FS 真实写入~~ ✅ 2026-12-02 完成
+8. 唯一绑定模式的 UI 切换补全（仍未做）
 
 ### P2（生产加固）
 9. 支付渠道真实签名格式对接与联调（微信/支付宝/Stripe）

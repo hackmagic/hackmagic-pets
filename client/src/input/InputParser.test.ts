@@ -71,16 +71,32 @@ describe("InputParser.parseKey", () => {
     expect(parser.parseKey("d")).toMatchObject({ domain: "command", action: "dance" });
     expect(parser.parseKey("s")?.action).toBe("music_toggle");
     expect(parser.parseKey("m")?.action).toBe("music_box");
-    expect(parser.parseKey("q")?.action).toBe("quiet");
+    expect(parser.parseKey("q")?.action).toBe("set_quiet");
     expect(parser.parseKey("i")?.action).toBe("idle");
+  });
+
+  it("已注册命令的全部快捷键都能解析", () => {
+    const expected: Record<string, string> = {
+      t: "set_mischief",
+      h: "greet",
+      z: "sleep",
+      j: "jump",
+      c: "clear_icons",
+      f: "feed",
+      p: "pat",
+    };
+    for (const [key, action] of Object.entries(expected)) {
+      expect(parser.parseKey(key)).toMatchObject({ domain: "command", action });
+    }
   });
 
   it("大写按键同样识别", () => {
     expect(parser.parseKey("D")?.action).toBe("dance");
+    expect(parser.parseKey("T")?.action).toBe("set_mischief");
   });
 
   it("未映射按键返回 null", () => {
-    expect(parser.parseKey("z")).toBeNull();
+    expect(parser.parseKey("x")).toBeNull();
   });
 });
 
@@ -117,7 +133,7 @@ describe("InputParser.parse 统一入口", () => {
 
   it("按事件形状分派到指针/按键/语音解析", () => {
     expect(parser.parse(pointer({ gesture: "doubleTap" }))?.action).toBe("spin");
-    expect(parser.parse(key("q"))?.action).toBe("quiet");
+    expect(parser.parse(key("q"))?.action).toBe("set_quiet");
     expect(parser.parse(voice("放音乐"))?.domain).toBe("music");
   });
 });

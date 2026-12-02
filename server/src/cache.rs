@@ -15,6 +15,10 @@ pub trait Cache: Send + Sync {
     async fn get(&self, key: &str) -> Option<String>;
     async fn set(&self, key: &str, value: &str, ttl: Option<Duration>);
     async fn del(&self, key: &str) -> bool;
+    /// 是否连接真实后端（false = 内存降级）。健康检查和真库验证都要读它。
+    async fn is_connected_real(&self) -> bool {
+        false
+    }
 }
 
 /// Redis 实现
@@ -24,6 +28,10 @@ pub struct RedisCache {
 
 #[async_trait::async_trait]
 impl Cache for RedisCache {
+    async fn is_connected_real(&self) -> bool {
+        true
+    }
+
     async fn get(&self, key: &str) -> Option<String> {
         let mut conn = self.client.get_multiplexed_async_connection().await.ok()?;
         conn.get::<_, Option<String>>(key).await.ok().flatten()

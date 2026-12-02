@@ -8,17 +8,16 @@
 //! **生产环境（`APP_ENV=prod`）禁用 Mock 渠道**：未配置真实渠道时返回
 //! `reason = Some("payment_unconfigured")`，调用方应视为 503 服务端配置问题。
 //!
-//! 微信 / 支付宝 / Stripe 三个真实渠道**尚未接入**（缺少下单 API 调用、
-//! 回调验签之外的签名组装、退款等）。为避免上层把「未实现的占位」误判成
-//! 「用户未付款」或「已付款」，这些渠道统一返回：
+//! 真实渠道现状：
 //!
-//! ```text
-//! paid = false, reason = Some("channel_not_implemented")
-//! ```
+//! - **Stripe 已接入**：服务端创建 Checkout Session，返回真实 `pay_url`；
+//!   回调走 `/api/webhook/stripe`（`Stripe-Signature` 验签后才放货）。
+//! - **微信 / 支付宝尚未接入**：缺商户私钥与平台证书配置，统一返回
+//!   `paid = false, reason = Some("channel_not_implemented")`，且**不返回假 pay_url**。
+//!   调用方应视为「服务端配置错误 / 渠道未上线」，而不是「用户放弃支付」。
 //!
-//! 并且 **不返回 `pay_url`**——此前返回的 `/pay/{channel}/{order_no}` 在后端
-//! 并不存在对应路由，属于虚假承诺。调用方应把 `reason == "channel_not_implemented"`
-//! 视为「服务端配置错误 / 渠道未上线」，而不是「用户放弃支付」。
+//! 生产环境（`APP_ENV=prod`）禁用 Mock 渠道：未配置真实渠道时返回
+//! `reason = Some("payment_unconfigured")`，调用方视为 503，绝不允许免费拿货。
 
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +47,12 @@ pub const REASON_CHANNEL_NOT_IMPLEMENTED: &str = "channel_not_implemented";
 /// 生产环境永远不允许 Mock 渠道「自动支付成功」——否则等于免费拿货。
 pub const REASON_PAYMENT_UNCONFIGURED: &str = "payment_unconfigured";
 
+/// 真实渠道 API 调用失败（网络/密钥/额度等）——服务端问题，不落失败订单。
+pub const REASON_PROVIDER_ERROR: &str = "payment_provider_error";
+
+/// Stripe Checkout API 固定端点（不拼接用户可控字符串）
+const STRIPE_CHECKOUT_URL: &str = "https://api.stripe.com/v1/checkout/sessions";
+
 /// 支付结果
 #[derive(Debug, Clone, Serialize)]
 pub struct PaymentResult {
@@ -74,8 +79,10 @@ pub struct PaymentService {
     wechat_mch_id: Option<String>,
     #[allow(dead_code)]
     alipay_app_id: Option<String>,
-    #[allow(dead_code)]
     stripe_secret: Option<String>,
+    /// 支付成功/取消后的跳转地址（前端路由，由环境变量配置）
+    success_url: String,
+    cancel_url: String,
 }
 
 impl PaymentService {
@@ -104,6 +111,11 @@ impl PaymentService {
             wechat_mch_id: wechat_mch,
             alipay_app_id: alipay_app,
             stripe_secret: stripe,
+            success_url: env::var("PAYMENT_SUCCESS_URL").unwrap_or_else(|_| {
+                "http://localhost:1420/#/pay/success?session_id={CHECKOUT_SESSION_ID}".to_string()
+            }),
+            cancel_url: env::var("PAYMENT_CANCEL_URL")
+                .unwrap_or_else(|_| "http://localhost:1420/#/pay/cancel".to_string()),
         }
     }
 
@@ -164,10 +176,104 @@ impl PaymentService {
         }
     }
 
-    /// Stripe 支付（尚未接入，返回未实现）
-    async fn stripe_pay(&self, req: &PaymentRequest) -> PaymentResult {
-        self.not_implemented(req)
+    /// 构造「渠道 API 失败」结果：服务端问题，不落单、不放货。
+    fn provider_error(&self, req: &PaymentRequest) -> PaymentResult {
+        PaymentResult {
+            order_no: req.order_no.clone(),
+            paid: false,
+            provider: self.channel_name().to_string(),
+            pay_url: None,
+            provider_txn: None,
+            reason: Some(REASON_PROVIDER_ERROR.to_string()),
+        }
     }
+
+    /// Stripe Checkout Session 下单。
+    ///
+    /// 这里只负责「创建会话」，返回 `paid=false` + 真实 `pay_url`；
+    /// 用户付款完成后由 `/api/webhook/stripe` 验签回调放货。
+    /// 绝不在下单时就标记已支付——那是 Mock 才有的语义。
+    async fn stripe_pay(&self, req: &PaymentRequest) -> PaymentResult {
+        let secret = match self.stripe_secret.as_deref() {
+            Some(s) if !s.trim().is_empty() => s,
+            _ => return self.not_implemented(req),
+        };
+        let Some(unit_amount) = yuan_to_cents(req.amount) else {
+            return self.provider_error(req);
+        };
+
+        let form = [
+            ("mode", "payment".to_string()),
+            ("success_url", self.success_url.clone()),
+            ("cancel_url", self.cancel_url.clone()),
+            ("client_reference_id", req.order_no.clone()),
+            ("line_items[0][quantity]", "1".to_string()),
+            (
+                "line_items[0][price_data][currency]",
+                req.currency.to_lowercase(),
+            ),
+            (
+                "line_items[0][price_data][unit_amount]",
+                unit_amount.to_string(),
+            ),
+            (
+                "line_items[0][price_data][product_data][name]",
+                req.subject.clone(),
+            ),
+        ];
+
+        let response = reqwest::Client::new()
+            .post(STRIPE_CHECKOUT_URL)
+            .bearer_auth(secret)
+            .form(&form)
+            .send()
+            .await;
+
+        let response = match response {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                tracing::warn!(status = %r.status(), "stripe checkout rejected");
+                return self.provider_error(req);
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "stripe checkout unreachable");
+                return self.provider_error(req);
+            }
+        };
+
+        #[derive(Deserialize)]
+        struct StripeSession {
+            id: String,
+            url: Option<String>,
+        }
+        match response.json::<StripeSession>().await {
+            Ok(session) if session.url.as_deref().is_some_and(|u| !u.is_empty()) => PaymentResult {
+                order_no: req.order_no.clone(),
+                paid: false,
+                provider: "stripe".to_string(),
+                pay_url: session.url,
+                provider_txn: Some(session.id),
+                // 没有 reason：订单进入 Pending，等验签回调放货
+                reason: None,
+            },
+            Ok(_) => {
+                tracing::warn!("stripe checkout response missing url");
+                self.provider_error(req)
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "stripe checkout response malformed");
+                self.provider_error(req)
+            }
+        }
+    }
+}
+
+/// 元 → 最小货币单位（分）。拒绝负数、NaN 与超过 Stripe 单笔上限的金额。
+pub fn yuan_to_cents(yuan: f64) -> Option<i64> {
+    if !yuan.is_finite() || yuan <= 0.0 || yuan > 99_999_999.0 {
+        return None;
+    }
+    Some((yuan * 100.0).round() as i64)
 }
 
 #[cfg(test)]
@@ -181,6 +287,8 @@ mod tests {
             wechat_mch_id: None,
             alipay_app_id: None,
             stripe_secret: None,
+            success_url: "http://localhost:1420/#/pay/success".to_string(),
+            cancel_url: "http://localhost:1420/#/pay/cancel".to_string(),
         }
     }
 
@@ -243,6 +351,15 @@ mod tests {
             serde_json::json!(REASON_CHANNEL_NOT_IMPLEMENTED)
         );
         assert_eq!(v["provider"], serde_json::json!("wechat"));
+    }
+
+    #[test]
+    fn yuan_to_cents_rejects_invalid_amounts() {
+        assert_eq!(yuan_to_cents(9.9), Some(990));
+        assert_eq!(yuan_to_cents(0.01), Some(1));
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e9] {
+            assert_eq!(yuan_to_cents(bad), None, "{bad} 不是合法支付金额");
+        }
     }
 
     #[test]

@@ -78,6 +78,7 @@ hackmagic-pets/
 | **开发** | [开发者指南](docs/developer-guide.md) · [API 参考](docs/api-reference.md) |
 | **用户** | [使用手册](docs/user-manual.md) |
 | **测试/状态** | [测试指南](docs/testing-guide.md) · [进度报告](docs/progress-report.md) · [实现记录](docs/implementation.md) |
+| **跨端** | [设备桥接协议](docs/device-bridge-protocol.md)（移动 App / 桌面摆件） |
 
 > 完整索引见 [docs/README.md](docs/README.md)
 
@@ -133,12 +134,23 @@ cd ai-service && ../.audit-venv/Scripts/python.exe -m pytest tests/ -q
 | `S` | 音乐开关 | ✅ 有效 |
 | `M` | 八音盒模式 | ✅ 有效 |
 | `Q` | 安静模式 | ✅ 有效 |
-| `I` | idle | 🟡 已映射，但 `dispatchCommand` 无 `idle` 分支 → 无实际效果 |
+| `I` | 回到待机 | ✅ 有效（2026-12-02 补齐命令与分发分支） |
+| `T` | 调皮捣蛋 | ✅ 有效 |
+| `H` | 打招呼 | ✅ 有效 |
+| `Z` | 睡觉 | ✅ 有效 |
+| `J` | 跳跃 | ✅ 有效 |
+| `C` | 清理图标 | ✅ 有效 |
+| `F` | 喂食 | ✅ 有效 |
+| `P` | 抚摸 | ✅ 有效 |
 | 长按 | 打开命令菜单 | ✅ 有效（手势触发，非按键） |
 | 快速甩动鼠标 | 吐图标 | ✅ 有效（手势触发，非按键） |
 | 双击宠物 | 旋转 | ✅ 有效（手势触发，非按键） |
 
-**已知限制**：`T`（调皮）/`H`（打招呼）/`Z`（睡觉）/`J`（跳跃）/`C`（清理图标）/`F`（喂食）/`P`（抚摸）虽已在 `client/src/command/CommandSystem.ts` 注册为命令触发器，但 `InputParser.parseKey()` 未映射这些键 → **键盘按下无响应**。这些命令当前只能通过命令面板（长按）或语音触发。
+> 按键映射见 `client/src/input/InputParser.ts`，命令注册见 `client/src/command/CommandSystem.ts`，实际执行见 `client/src/pet/PetScene.ts` 的 `dispatchCommand()`。
+
+### 宠物形象
+
+默认渲染随包发布的鲸鱼娘 3D 模型（`client/public/models/whale-girl.glb`，7 骨骼 / 7 个动作 clip）。加载失败时自动降级到几何体形象。需要临时关闭 glb 时，访问 `?gltf=none` 或在 `.env` 中设置 `VITE_PET_GLTF=none`。
 
 其他入口：🎙 语音（Web Speech 优先，不支持时自动服务端识别 + 本地静音切分）· 🎛 音乐音效（混响/循环/音高/速度）· 📋 查看宠物动作日志 · ⚙️ 设置
 

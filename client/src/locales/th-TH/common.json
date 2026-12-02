@@ -183,5 +183,20 @@
   "music.rate": "ความเร็วในการเล่น",
   "music.noTrack": "นำเข้าเพลงก่อนแล้วจึงปรับเอฟเฟกต์",
   "music.reset": "รีเซ็ตเอฟเฟกต์",
-  "log.dirSaved": "อัปเดตโฟลเดอร์บันทึกแล้ว"
+  "log.dirSaved": "อัปเดตโฟลเดอร์บันทึกแล้ว",
+  "settings.powerMode": "โหมดประหยัดพลังงาน",
+  "settings.powerHigh": "คุณภาพสูง",
+  "settings.powerBalanced": "สมดุล",
+  "settings.powerSaver": "ประหยัดพลังงาน",
+  "sys.performance": "ประสิทธิภาพ",
+  "sys.resample": "สุ่มตัวอย่างใหม่",
+  "sys.fps": "FPS จริง",
+  "sys.targetFps": "FPS เป้าหมาย",
+  "sys.logicHz": "ขั้นตอนตรรกะ",
+  "sys.statePushes": "การส่งสถานะ",
+  "sys.dpr": "อัตราการเรนเดอร์",
+  "sys.drawCalls": "การเรียกวาด",
+  "sys.triangles": "รูปสามเหลี่ยม",
+  "sys.gpuMemory": "เรขาคณิต / พื้นผิว",
+  "sys.dprChanges": "การเปลี่ยน DPR"
 }

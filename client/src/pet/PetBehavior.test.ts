@@ -38,6 +38,22 @@ describe("PetBehavior 成长系统", () => {
     expect(onLevelUp).toHaveBeenCalledWith(2);
   });
 
+  it("gainTrust 触发 onGrowth 供上层持久化", () => {
+    const { behavior } = makeBehavior();
+    const onGrowth = vi.fn();
+    behavior.onEvent({ onGrowth });
+    behavior.gainTrust(25);
+    expect(onGrowth).toHaveBeenCalledWith({ level: 2, trust: 25, interactions: 1 });
+  });
+
+  it("restoreGrowth 恢复信任并按阈值重算等级", () => {
+    const { behavior } = makeBehavior();
+    behavior.restoreGrowth({ level: 5, trust: 45, interactions: 30 });
+    expect(behavior.state.trust).toBe(45);
+    expect(behavior.state.level).toBe(3);
+    expect(behavior.state.interactions).toBe(30);
+  });
+
   it("信任封顶 100、等级封顶 5", () => {
     const { behavior } = makeBehavior();
     behavior.gainTrust(999);

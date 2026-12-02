@@ -20,6 +20,7 @@ import {
   type PowerMode,
 } from "./Scheduler";
 import { petStats } from "./PetStats";
+import { AdaptiveDpr, type DprLevel } from "./AdaptiveDpr";
 import { isToonEnabled } from "./PetMaterial";
 import {
   WHALE_GIRL_PALETTE,
@@ -28,6 +29,7 @@ import {
 } from "./WhaleGirlBlueprint";
 import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
+import { getPetGrowth, usePetCollection } from "../store/petCollectionStore";
 
 /**
  * 瞬时气泡的定时器句柄。
@@ -66,27 +68,34 @@ const STATE_PUSH_INTERVAL = 0.2;
 const INTERACT_WINDOW_MS = 2000;
 
 /**
+ * 默认宠物模型。资产已随应用打包（`client/public/models/whale-girl.glb`），
+ * 因此默认启用真实 3D 形象；几何体实现保留为加载失败时的降级兜底。
+ */
+export const DEFAULT_GLTF_URL = "/models/whale-girl.glb";
+
+/**
  * 解析 glTF 模型地址。
  *
- * 优先读 `VITE_PET_GLTF`（构建期），其次读 URL 查询参数 `?gltf=`（运行期，
- * 便于不重启验证不同模型）。
+ * 优先级：URL 查询参数 `?gltf=`（运行期，便于不重启验证不同模型）
+ * > `VITE_PET_GLTF`（构建期）> 内置默认资产。
  *
- * **默认返回 null = 不启用 glTF**。这是有意的：项目当前没有任何模型资产，
- * 默认开启会让每次启动都发起一次注定失败的请求，控制台刷满 warn。
- * 等美术产出模型后，在 `.env` 里配 `VITE_PET_GLTF=/models/xxx.glb` 即启用。
+ * 显式关闭：把 `VITE_PET_GLTF` 设为 `none`/`0`，或用 `?gltf=none`；
+ * 加载失败会自动降级到几何体形象。
  *
  * 注意不能写 `import.meta.env?.X`——可选链会让 Vite 的静态替换失效，
  * 拿到 undefined（同类问题在 PetStats / PetMaterial 上各踩过一次）。
  */
 function resolveGltfUrl(): string | null {
   const env = import.meta.env as Record<string, string | undefined>;
-  const fromEnv = env.VITE_PET_GLTF?.trim();
-  if (fromEnv) return fromEnv;
+  const disabled = (v: string | undefined): boolean =>
+    v === "none" || v === "0" || v === "false";
   if (typeof window !== "undefined") {
-    const q = new URLSearchParams(window.location.search).get("gltf");
-    if (q) return q;
+    const q = new URLSearchParams(window.location.search).get("gltf")?.trim();
+    if (q) return disabled(q) ? null : q;
   }
-  return null;
+  const fromEnv = env.VITE_PET_GLTF?.trim();
+  if (fromEnv) return disabled(fromEnv) ? null : fromEnv;
+  return DEFAULT_GLTF_URL;
 }
 
 /**
@@ -142,6 +151,10 @@ export class PetScene {
   private currentFps = 0;
   /** 省电档位 */
   private powerMode: PowerMode = "balanced";
+  /** DPR 自适应决策器；只在 balanced/high 档参与降档 */
+  private adaptiveDpr = new AdaptiveDpr();
+  /** 当前 DPR 上限档位（saver 强制锁 1） */
+  private dprLevel: DprLevel = 2;
   /** 窗口是否可见（`document.hidden` 的镜像） */
   private visible = true;
   /** 用户是否显式暂停渲染 */
@@ -187,11 +200,12 @@ export class PetScene {
    *   桌面窗就变成一块深色方块了。
    */
   constructor(private options: { transparent?: boolean } = {}) {
-    // 默认形象：Q 版几何体（蓝本可切换）。
+    // 初始形象：Q 版几何体（蓝本可切换）。
     //
-    // glTF 走**异步加载 + 失败降级**：先同步建好几何体场景（保证立刻有画面），
-    // 再在后台尝试加载 glb，成功则替换 runtime。这样：
-    // - 首次启动不会因为等网络而白屏；
+    // 默认模型是随包发布的鲸鱼娘 glb，走**异步加载 + 失败降级**：
+    // 先同步建好几何体场景（保证立刻有画面），再在后台加载 glb，
+    // 成功则替换 runtime。这样：
+    // - 首次启动不会因为加载模型而白屏；
     // - 模型缺失/超限/加载失败时，用户看到的仍是可用的几何体宠物，而不是空白。
     const blueprintKind = isDefaultBlueprint() ? "default" : "whale_girl";
     this.runtime = new MeshPetRuntime({
@@ -235,18 +249,15 @@ export class PetScene {
       }
     });
 
-    // 连接行为事件：偷吃图标时吐出一串图标；主动关怀时显示气泡 + 记录日志
-    this.behavior.onEvent({
-      onEatIcon: () => {
-        this.throwIcons();
-        this.actionLog.log("eat_icon", "pet", "宠物偷吃了一个图标");
-      },
-      onCareReminder: (text) => {
-        this.showBubble(text);
-        this.actionLog.log("care", "pet", text);
-      },
-      onLevelUp: (level) => this.logLevelUp(level),
-    });
+    // 恢复当前宠物的成长进度，并连接行为事件
+    this.restoreActiveGrowth();
+    this.wireBehaviorEvents();
+    // 切换宠物时行为机要加载对应宠物的等级/信任，不能把上一只的成长带过去
+    this.disposers.push(
+      usePetCollection.subscribe((state, prev) => {
+        if (state.activeId !== prev.activeId) this.restoreActiveGrowth();
+      }),
+    );
 
     this.scene = new THREE.Scene();
     this.scene.background = this.options.transparent ? null : makeGradientBackground();
@@ -275,6 +286,7 @@ export class PetScene {
       this.renderer.setClearColor(0x000000, 0);
     }
     this.renderer.setPixelRatio(this.pixelRatioFor(this.renderer.domElement));
+    petStats.dpr = this.renderer.getPixelRatio();
     // 色调映射的选择：
     //
     // - **ACES 不适合这个项目**。它是胶片曲线，会压高光、削饱和——粉彩配色
@@ -305,6 +317,31 @@ export class PetScene {
     this.runtime.playAction("idle");
   }
 
+  /** 行为事件接线。glTF 升级会重建 behavior，必须重新调用本方法。 */
+  private wireBehaviorEvents(): void {
+    this.behavior.onEvent({
+      onEatIcon: () => {
+        this.throwIcons();
+        this.actionLog.log("eat_icon", "pet", "宠物偷吃了一个图标");
+      },
+      onCareReminder: (text) => {
+        this.showBubble(text);
+        this.actionLog.log("care", "pet", text);
+      },
+      onLevelUp: (level) => this.logLevelUp(level),
+      onGrowth: (growth) => {
+        usePetCollection.getState().updateGrowth(usePetCollection.getState().activeId, growth);
+      },
+    });
+  }
+
+  /** 把当前选中宠物的成长进度灌入行为机 */
+  private restoreActiveGrowth(): void {
+    const activeId = usePetCollection.getState().activeId;
+    const growth = getPetGrowth(activeId);
+    if (growth) this.behavior.restoreGrowth(growth);
+  }
+
   /** 命令分发：统一处理 action 字符串 */
   private dispatchCommand(action: string, args: Record<string, unknown>): void {
     switch (action) {
@@ -320,6 +357,13 @@ export class PetScene {
           this.music.play(this.music.currentTrack);
           this.actionLog.log("music", "user", "播放音乐");
         }
+        break;
+      case "idle":
+        this.runtime.stopAction();
+        this.behavior.state.behavior = "idle";
+        this.behavior.state.mood = "calm";
+        this.runtime.playAction("idle");
+        this.actionLog.log("play", "user", "宠物回到待机状态");
         break;
       case "music_box":
         // 八音盒模式：由输入驱动旋转
@@ -595,7 +639,40 @@ export class PetScene {
    */
   setPowerMode(mode: PowerMode): void {
     this.powerMode = mode;
+    if (mode === "saver") {
+      // 省电档：DPR 锁 1 + 关接触阴影。阴影贴图是常驻 GPU 开销里最贵的一项，
+      // 8fps 只在 CPU 侧省，不关阴影依然会把集显唤醒。
+      this.applyDprLevel(1, true);
+      if (this.contactShadow) this.contactShadow.visible = false;
+    } else {
+      this.applyDprLevel(mode === "high" ? 2 : this.adaptiveDpr.level, true);
+      if (this.contactShadow) this.contactShadow.visible = true;
+    }
     this.scheduler.reset(performance.now());
+  }
+
+  /** 当前渲染倍率（供性能面板显示） */
+  getDpr(): number {
+    return this.renderer.getPixelRatio();
+  }
+
+  /** 应用新的 DPR 上限，并同步 renderer 与画布尺寸 */
+  private applyDprLevel(level: DprLevel, logChange = false): void {
+    const from = this.getDpr();
+    this.dprLevel = level;
+    this.renderer.setPixelRatio(this.pixelRatioFor(this.renderer.domElement));
+    this.resize();
+    const to = this.getDpr();
+    if (logChange && Math.abs(from - to) > 0.001) {
+      petStats.dprChanges.push({
+        at: Date.now(),
+        from,
+        to,
+        avgFrameMs: Math.round(this.adaptiveDpr.averageMs * 10) / 10,
+      });
+      if (petStats.dprChanges.length > 20) petStats.dprChanges.shift();
+    }
+    petStats.dpr = to;
   }
 
   /** 当前生效的目标帧率（0 表示暂停渲染）；供性能面板显示 */
@@ -635,7 +712,9 @@ export class PetScene {
    * 上限 2 避免 4K 屏上无谓的填充率开销。
    */
   private pixelRatioFor(canvas: HTMLCanvasElement): number {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // 上限同时受物理 DPR 与当前档位约束：1x 屏不会被拉到 2，
+    // 省电/自适应降档后即使换显示器也不会偷偷升回去。
+    const dpr = Math.min(window.devicePixelRatio || 1, 2, this.dprLevel);
     const cssW = this.mountEl?.clientWidth || canvas.clientWidth || 300;
     const cssH = this.mountEl?.clientHeight || canvas.clientHeight || 380;
     // 向上取整到让两边都成为整数的比例：等价于按整数像素反推 ratio
@@ -1072,6 +1151,8 @@ export class PetScene {
     this.scene.add(gltf.root);
     // behavior 必须重新绑定到新 runtime，否则它还在驱动已销毁的模型
     this.behavior = new PetBehavior(gltf);
+    this.restoreActiveGrowth();
+    this.wireBehaviorEvents();
     // PBR 材质需要更强的环境光，否则模型整体发黑（实测）
     this.tuneLightingForRuntime();
     // **不调用 setSkin**：glTF 模型的颜色来自它自带的 baseColor 贴图，
@@ -1170,6 +1251,21 @@ export class PetScene {
       this.tuneLights(visualDt);
       this.renderer.render(this.scene, this.camera);
       petStats.frames += 1;
+
+      // PR-4：用真实出图间隔采样 DPR 自适应；逻辑步长不能代替它，
+      // 否则限流到 8fps 时决策器看到的仍是 30Hz 的「健康」节奏。
+      if (this.powerMode !== "saver") {
+        const decision = this.adaptiveDpr.sample(renderDt * 1000);
+        if (decision.level !== this.dprLevel) {
+          this.applyDprLevel(decision.level, decision.downgraded || decision.restored);
+        }
+      }
+      const info = this.renderer.info;
+      petStats.drawCalls = info.render.calls;
+      petStats.triangles = info.render.triangles;
+      petStats.geometries = info.memory.geometries;
+      petStats.textures = info.memory.textures;
+      petStats.dpr = this.renderer.getPixelRatio();
     } else if (fps > 0) {
       petStats.skippedRenders += 1;
     }

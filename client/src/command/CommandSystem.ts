@@ -60,6 +60,15 @@ const defaultCommands: QuickCommand[] = [
     action: "set_quiet",
   },
   {
+    id: "idle",
+    name: "回到待机",
+    description: "停止当前动作，回到待机状态",
+    priority: "highest",
+    triggers: [{ type: "key", value: "i" }],
+    interrupt: { mode: "stop", by: "all" },
+    action: "idle",
+  },
+  {
     id: "menu",
     name: "命令菜单",
     description: "打开快速命令面板",

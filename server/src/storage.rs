@@ -6,7 +6,11 @@
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
 use tracing::info;
+
+type HmacSha256 = Hmac<Sha256>;
 
 /// 存储抽象
 #[async_trait::async_trait]
@@ -155,31 +159,105 @@ impl S3Storage {
         format!("{}/{}/{}", self.endpoint, self.bucket, key.trim_start_matches('/'))
     }
 
-    /// 简单 SigV4 签名头（PUT 上传）
-    fn auth_headers(&self, _method: &str, key: &str, date: &str, _content_type: &str) -> Vec<(String, String)> {
-        // 简化签名：x-amz-date + 正则化请求。完整 SigV4 可扩展。
+    /// 完整 AWS SigV4 签名头。
+    ///
+    /// 之前的「简化签名」只发了 x-amz-date，没有 Authorization 头，
+    /// MinIO / AWS 一律返回 403——那不是接入，是假装接入。
+    fn auth_headers(&self, method: &str, key: &str, date: &str, payload: &[u8]) -> Vec<(String, String)> {
         let url = self.object_url(key);
+        let host = url
+            .split("://")
+            .nth(1)
+            .unwrap_or("")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let path = format!("/{}/{}", self.bucket, encode_s3_path(key));
+        let payload_hash = hex_encode(&sha256(payload));
+        let canonical_headers = format!(
+            "host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{date}\n"
+        );
+        let signed_headers = "host;x-amz-content-sha256;x-amz-date";
+        let canonical_request = format!(
+            "{method}\n{path}\n\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
+        );
+        let datestamp = &date[..8];
+        let scope = format!("{datestamp}/{}/s3/aws4_request", self.region);
+        let string_to_sign = format!(
+            "AWS4-HMAC-SHA256\n{date}\n{scope}\n{}",
+            hex_encode(&sha256(canonical_request.as_bytes()))
+        );
+        let signing_key = aws4_signing_key(&self.secret_key, datestamp, &self.region, "s3");
+        let mut mac = HmacSha256::new_from_slice(&signing_key).expect("HMAC 接受任意长度密钥");
+        mac.update(string_to_sign.as_bytes());
+        let signature = hex_encode(&mac.finalize().into_bytes());
+        let authorization = format!(
+            "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
+            self.access_key
+        );
         vec![
+            ("Authorization".to_string(), authorization),
+            ("x-amz-content-sha256".to_string(), payload_hash),
             ("x-amz-date".to_string(), date.to_string()),
-            ("x-amz-content-sha256".to_string(), "UNSIGNED-PAYLOAD".to_string()),
-            ("host".to_string(), url.split("://").nth(1).unwrap_or("").split('/').next().unwrap_or("").to_string()),
         ]
     }
+}
+
+fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(data);
+    hasher.finalize().into()
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0xf) as usize] as char);
+    }
+    out
+}
+
+/// 路径编码：保留 `/`（S3 对象键的分隔符），其余按 RFC3986 编码。
+fn encode_s3_path(key: &str) -> String {
+    let mut out = String::with_capacity(key.len());
+    for b in key.trim_start_matches('/').bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// AWS4 派生签名密钥（ AWS 官方文档中的示例可验证 ）
+fn aws4_signing_key(secret: &str, date: &str, region: &str, service: &str) -> Vec<u8> {
+    fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut mac = HmacSha256::new_from_slice(key).expect("HMAC 接受任意长度密钥");
+        mac.update(data);
+        mac.finalize().into_bytes().to_vec()
+    }
+    let k_date = hmac(format!("AWS4{secret}").as_bytes(), date.as_bytes());
+    let k_region = hmac(&k_date, region.as_bytes());
+    let k_service = hmac(&k_region, service.as_bytes());
+    hmac(&k_service, b"aws4_request")
 }
 
 #[async_trait::async_trait]
 impl Storage for S3Storage {
     async fn put(&self, key: &str, data: &[u8], content_type: &str) -> std::io::Result<String> {
         let date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
-        let _headers = self.auth_headers("PUT", key, &date, content_type);
+        let headers = self.auth_headers("PUT", key, &date, data);
         let url = self.object_url(key);
 
-        let resp = self
-            .client
-            .put(&url)
-            .header("Content-Type", content_type)
-            .header("x-amz-date", &date)
-            .header("x-amz-content-sha256", "UNSIGNED-PAYLOAD")
+        let mut req = self.client.put(&url).header("Content-Type", content_type);
+        for (name, value) in headers {
+            req = req.header(name, value);
+        }
+        let resp = req
             .body(data.to_vec())
             .send()
             .await
@@ -196,9 +274,13 @@ impl Storage for S3Storage {
     }
 
     async fn get(&self, key: &str) -> std::io::Result<Vec<u8>> {
-        let resp = self
-            .client
-            .get(self.object_url(key))
+        let date = Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
+        let headers = self.auth_headers("GET", key, &date, b"");
+        let mut req = self.client.get(self.object_url(key));
+        for (name, value) in headers {
+            req = req.header(name, value);
+        }
+        let resp = req
             .send()
             .await
             .map_err(std::io::Error::other)?;
@@ -224,7 +306,11 @@ impl Storage for S3Storage {
     }
 }
 
-/// 创建存储：配置 S3 端点且非 localhost 时才尝试 S3，否则本地
+/// 创建存储：配置了 S3 端点 + 密钥就走真实 S3（本地 MinIO 也算），
+/// 否则降级本地文件。
+///
+/// 注意：`localhost` 不再作为降级条件——开发环境用 MinIO 时端点就是 localhost，
+/// 之前的实现会让「以为在测 S3，实际写进 ./data/objects」，验证结果全是假的。
 pub fn create_storage(
     s3_endpoint: &str,
     s3_bucket: &str,
@@ -233,8 +319,10 @@ pub fn create_storage(
     region: &str,
     cdn_base: &str,
 ) -> Box<dyn Storage> {
-    // 若未配置端点或指向本机存储，用本地实现
-    if s3_endpoint.is_empty() || s3_endpoint.contains("localhost") || s3_endpoint.contains("127.0.0.1") {
+    let force_local = std::env::var("S3_FORCE_LOCAL")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if force_local || s3_endpoint.trim().is_empty() || access_key.is_empty() || secret_key.is_empty() {
         Box::new(LocalStorage::new("./data/objects", cdn_base))
     } else {
         info!("storage connected: S3 ({s3_endpoint}/{s3_bucket})");
@@ -253,6 +341,26 @@ fn _path_helper(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aws4_signing_key_matches_official_vector() {
+        // AWS 官方派生密钥示例：secret / 20120215 / us-east-1 / iam
+        let key = aws4_signing_key(
+            "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
+            "20120215",
+            "us-east-1",
+            "iam",
+        );
+        assert_eq!(
+            hex_encode(&key),
+            "f4780e2d9f65fa895f9c67b32ce1baf0b0d8a43505a000a1a9e090d414db404d"
+        );
+    }
+
+    #[test]
+    fn s3_path_encoding_preserves_slashes() {
+        assert_eq!(encode_s3_path("/packs/鲸鱼 套装.glb"), "packs/%E9%B2%B8%E9%B1%BC%20%E5%A5%97%E8%A3%85.glb");
+    }
 
     #[test]
     fn validate_key_accepts_relative_keys() {

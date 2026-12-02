@@ -153,7 +153,7 @@ pub fn collect(
         }
     };
 
-    let count = u64::from(items.total_files);
+    let count = items.total_files;
     let result = CollectorResult {
         source: SourceKind::RecentFiles,
         status,

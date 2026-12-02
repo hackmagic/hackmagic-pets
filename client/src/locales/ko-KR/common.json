@@ -183,5 +183,20 @@
   "music.rate": "재생 속도",
   "music.noTrack": "먼저 음악을 가져온 뒤 효과를 조정하세요",
   "music.reset": "효과 초기화",
-  "log.dirSaved": "로그 디렉터리가 업데이트되었습니다"
+  "log.dirSaved": "로그 디렉터리가 업데이트되었습니다",
+  "settings.powerMode": "절전 모드",
+  "settings.powerHigh": "고화질",
+  "settings.powerBalanced": "균형",
+  "settings.powerSaver": "절전",
+  "sys.performance": "성능",
+  "sys.resample": "다시 샘플링",
+  "sys.fps": "실제 FPS",
+  "sys.targetFps": "목표 FPS",
+  "sys.logicHz": "로직 스텝",
+  "sys.statePushes": "상태 푸시",
+  "sys.dpr": "렌더 배율",
+  "sys.drawCalls": "드로우 콜",
+  "sys.triangles": "삼각형",
+  "sys.gpuMemory": "지오메트리 / 텍스처",
+  "sys.dprChanges": "DPR 변경"
 }

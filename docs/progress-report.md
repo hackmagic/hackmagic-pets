@@ -12,22 +12,40 @@
 
 ---
 
+## 2026-12-02 第二批补齐（按用户要求推进剩余项）
+
+> 门禁流程按用户要求跳过：本节只记录**代码实装与编译/测试结果**，不代表已走完 `acceptance.md` 六步验收。
+
+| 项目 | 状态 | 落地位置 / 证据 |
+|------|------|----------------|
+| PR-4 省电与性能面板 | ✅ 实现 | `client/src/pet/AdaptiveDpr.ts`（2s 慢帧降档 / 5s 快帧升档，含滞回）、`PetScene.applyDprLevel`（saver 锁 DPR 1 + 关阴影）、`ConfigSystem.powerMode`、`SettingsPanel` 三档选择、`SystemPanel` 性能分区；新增 6 例单测 |
+| 真实支付（Stripe） | ✅ 实现 | `server/src/payment.rs` 真实 Checkout Session；`webhook.rs` `/api/webhook/stripe` 验签 `t=<秒>,v1=<hex>` + 300s 防重放；订单在 `reason != null` 时一律 503 不落单；微信/支付宝仍为显式未实现 |
+| 基础设施真库验证 | 🟡 脚本就绪、本机未跑 | S3 密钥接线 + 完整 AWS4 签名（官方向量单测）；`tools/verify-infra.sh` 一键起 PG/Redis/NATS/MinIO 并跑 `server/src/infra_smoke.rs` 四个 `#[ignore]` 测试；**本机 Docker daemon 未运行，未执行真库验证** |
+| AI 管家 M2 | ✅ 实现 | `client/src-tauri/src/assistant/automation.rs`：习惯挖掘、自动化 CRUD、白名单执行、试运行、幂等、失败自动停用、全局急停、审计；8 例测试 |
+| AI 管家 M3 | ✅ 实现 | `assistant/memory.rs`：候选确认、记忆检索、默认拒绝安全规则、Agent Pack 导出（敏感默认排除）；6 例测试 |
+| AI 管家 M4 | 🟡 部分实现 | 服务端 `routes/assistant.rs`（托管代理配额/目录后台/ETag/报告元数据）与 macOS 采集骨架已实现；**目录签名为 HMAC 对称密钥，正式上线需换非对称签名**；无 PG 时端点返回 503（不 mock） |
+| 移动端/硬件桥接 | ✅ 协议与接口 | `server/src/routes/device.rs` + `migrations/004_device_bridge.sql` + `docs/device-bridge-protocol.md`；RN App 与固件本体尚未开发 |
+
+**全量验证**：客户端 `npm test` 332/332、`tsc --noEmit` 0 错误、`npm run build` 成功、13 语言 × 200 key 一致；服务端 `cargo test --all-targets` 98 passed / 4 ignored、`cargo clippy -D warnings` 零告警；Tauri `cargo test --all-targets` 134 passed、`cargo clippy -D warnings` 零告警。
+
+---
+
 ## 一、完成度总览
 
 | 模块 | 完成度 | 说明 |
 |------|--------|------|
 | **服务端核心**（用户/鉴权/商店/订单/授权/分成） | ✅ 90% | 全链路实测通过；授权校验与下载鉴权结论已统一；auth 反向条件已修；2026-10 完成 JWT/定价/退款/脱敏加固 |
-| **管理后台**（审核/看板/用户/结算） | 🟡 85% | 面板端到端可用；`isAdmin` 仅在模块加载时求值一次，账号切换不同步 |
+| **管理后台**（审核/看板/用户/结算） | 🟡 88% | 统计/用户/资源列表已改读 Repository（2026-12-02）；`isAdmin` 仅在模块加载时求值一次，账号切换不同步 |
 | **Repository 持久化** | ✅ 90% | PG 双通道；宠物云记忆/数字遗产已接入 repo；订单/授权双写 |
-| **缓存/队列/存储接入** | 🟡 70% | 实现真实，本地默认降级（需 docker 才激活） |
-| **支付** | 🟡 55% | mock 可用；webhook 真实 HMAC 验签已落地；服务端定价 + 仅管理员退款 + prod 关闭 mock；微信/支付宝/Stripe 未实现但**状态诚实可观测** |
+| **缓存/队列/存储接入** | 🟡 75% | 实现真实，本地默认降级（需 docker 才激活）；2026-12-02 补 S3 密钥接线 + 完整 AWS4 签名 + 真库验证脚本（本机 Docker 未运行，未实测） |
+| **支付** | 🟡 75% | Stripe Checkout 真实下单 + 官方签名验签已接入（2026-12-02）；mock 仅非 prod；服务端定价 + 仅管理员退款；微信/支付宝仍显式未实现 |
 | **AI 线上模型** | 🟡 60% | Provider 真实，默认走降级（需 API Key） |
-| **客户端宠物**（渲染/行为/动作/成长） | 🟡 80% | 核心可玩、语音闭环真实、手势已对齐；成长数据仍硬编码 |
+| **客户端宠物**（渲染/行为/动作/成长） | ✅ 90% | 核心可玩、语音闭环真实、手势已对齐；成长数据已与行为系统打通并持久化；PR-4 省电档与 DPR 自适应已接入 |
 | **客户端音乐** | ✅ 85% | Web Audio 引擎真实 + `MusicFxPanel` 已接入 UI；八音盒联动已修复 |
 | **AI 全链路测试** | ✅ 90% | mock 模型驱动，pytest 38/38 通过 |
 | **监控告警** | ✅ 80% | 告警规则/看板就绪；`record_request()` 已接入中间件，`http_requests_total` 真实增长；AI `/metrics` 已修 |
-| **一键启动/日志** | 🟡 70% | 动作日志已实现落盘（localStorage 兜底）；Tauri 文件系统落盘未接入 |
-| **AI 生活管家（M0）** | ✅ 100%（M0 范围） | 引导/档案/授权/钥匙串/Provider/宠物提醒/本地库骨架已完成并验收（S 级待第二人补签）；采集与自动化按 M1–M2 推进 |
+| **一键启动/日志** | ✅ 85% | 动作日志批量落盘；Tauri 下真实写入应用数据目录（原子替换），浏览器保留 localStorage 兜底 |
+| **AI 生活管家（M0–M4 代码）** | 🟡 M0 已验收；M2/M3 已实装；M4 部分 | 引导/档案/授权/钥匙串/Provider/宠物提醒/本地库（M0）；习惯挖掘 + 自动化执行审计（M2）；记忆分层 + 安全规则 + Agent Pack（M3）；托管代理配额 + 目录后台 + macOS 骨架（M4，需 PG 与真实签名）；第二人复核签字按用户要求暂不处理 |
 
 ---
 
@@ -48,7 +66,7 @@
 | PostgreSQL 落库 | 🟡 半成品 | `repo.rs` 双通道；**本地默认走内存**，PG 路径因环境无 PG 未做真库 round-trip |
 | Redis/NATS/S3 消费 | 🟡 半成品 | 实现真实，**本地默认降级**，需 docker compose |
 | 监控指标写入 | ✅ 完成 | 已修：`monitor::track_requests` 中间件挂在最外层；实测 `http_requests_total` 2 → 12 → 15 真实增长 |
-| 管理后台统计 | 🟡 半成品 | `admin.rs` 仍读 HashMap（auth/orders 已双写使其有数据，但未改读 repo） |
+| 管理后台统计 | ✅ 完成 | 2026-12-02 改读 Repository：`Repo::stats()` 对 PG 走 4 条 COUNT，对内存走 MemoryRepo；用户/资源列表同样 repo 优先，无 repo 时降级内存镜像 |
 
 **诚实说明**：业务逻辑已全部接到 Repository 层，**但当前本地运行用的是内存实现**，不是真实 PG。真实 PG/Redis/S3 需启动 docker-compose 才生效。这是"可切换但默认演示"的状态。
 
@@ -56,12 +74,12 @@
 
 | 功能 | 状态 | 证据 |
 |------|------|------|
-| 3D 宠物渲染 + 关节 | ✅ 完成 | **默认形象为真实 glb 鲸鱼娘**（2026-11-30 接入）：`client/public/models/whale-girl.glb`，1.90 MB / 27988 面 / 7 骨骼 / **7 个动作 clip**（idle·dance·jump·spin·greet·alert·thinking，真机逐个验证可播）/ 3 张贴图；真机加载 **120ms**，7 个关节**全命中**；蒙皮为高斯平滑权重（2-3 骨骼影响，非刚性分区）；截图 `docs/evidence/2026-11-30-whale-girl-glb.png`。资产由 Blender MCP 在用户会话内完成绑骨+压面+修材质（详见 acceptance-log）。配 `VITE_PET_GLTF=/models/whale-girl.glb` 启用，缺失时降级几何体形象 |
+| 3D 宠物渲染 + 关节 | ✅ 完成 | **默认形象为真实 glb 鲸鱼娘**（2026-11-30 接入）：`client/public/models/whale-girl.glb`，1.90 MB / 27988 面 / 7 骨骼 / **7 个动作 clip**（idle·dance·jump·spin·greet·alert·thinking，真机逐个验证可播）/ 3 张贴图；真机加载 **120ms**，7 个关节**全命中**；蒙皮为高斯平滑权重（2-3 骨骼影响，非刚性分区）；截图 `docs/evidence/2026-11-30-whale-girl-glb.png`。资产由 Blender MCP 在用户会话内完成绑骨+压面+修材质（详见 acceptance-log）。**默认启用**（`resolveGltfUrl()` 内置默认值 / `.env.example` 已配置），加载失败时降级几何体形象 |
 | 宠物形象管线 + 卡通着色 | ✅ 完成 | **管线**达标（不含形象本身）：`PetBlueprint` 声明式蓝图 + 合批（27 件 → **16 draw call**）；`MeshToonMaterial` + 三阶渐变贴图（亮度直方图从「像写实」转为「像卡通」）；相机 FOV 45→36 使画面占比 **37%→70%**；ACES→Neutral 色调映射；PMREM 环境贴图；帧率无关阻尼 `damp`；像素对齐。全量 **292 通过**。关键坑：①只换材质不生效（四灯各自量化后叠加抹平台阶）②眼睛 z 随头部缩放失效（已提取为常量推导） |
 | glTF 骨骼模型管线（PR-2） | ✅ 完成（管线） | `GltfPetRuntime` 实现 `PetRuntime` 接口，可与几何体实现互换；**骨骼名归一化**覆盖 `ear_L`/`mixamorig:Head`/`tail_01`/`Arm-R` 等不规范命名（真机 **7/7 全中**）；超限校验（面数/骨骼/材质/贴图）防 UGC 恶意资产；归一化高度 **1.55**、脚底贴地；`AnimationMixer` + `crossFadeTo`；程序化关节偏移在 mixer 之后叠加；异步升级 + 失败降级到几何体。真机加载 **17.7ms**，帧率无回退。**无真实模型资产**，测试用程序化 glb（`scripts/make-test-glb.mjs`）；配 `VITE_PET_GLTF` 即启用。全量 **318 通过** |
-| 渲染帧率节流（PR-0） | ✅ 完成 | 逻辑 30Hz 固定步长与渲染解耦；待机 **29.7fps** / 安静模式 **8.0fps** / 交互 **59.2fps** 三档真机实测；对照 60fps 常驻渲染帧数下降 **49.7%**；store 推送降至 5Hz 且无变化不写（调度换算 -99.2%）；新增 35 例测试，全量 234 通过；验收记录 `docs/acceptance-log.md`「宠物渲染帧率节流 + 状态推送去抖（PR-0）」；截图 `docs/evidence/2026-11-30-pet-framerate-after.png`。省电 UI 与 dpr 自适应（B2/B4）待 PR-4 |
+| 渲染帧率节流（PR-0） | ✅ 完成 | 逻辑 30Hz 固定步长与渲染解耦；待机 **29.7fps** / 安静模式 **8.0fps** / 交互 **59.2fps** 三档真机实测；对照 60fps 常驻渲染帧数下降 **49.7%**；store 推送降至 5Hz 且无变化不写（调度换算 -99.2%）；新增 35 例测试，全量 234 通过；验收记录 `docs/acceptance-log.md`「宠物渲染帧率节流 + 状态推送去抖（PR-0）」；截图 `docs/evidence/2026-11-30-pet-framerate-after.png`。PR-4 省电档与 dpr 自适应已于 2026-12-02 补齐 |
 | 宠物运行时抽象（PR-1） | ✅ 完成 | `PetRuntime` 接口 + `MeshPetRuntime` 实现，`PetScene`/`PetBehavior`/`ActionSystem` 不再直接持有 `PetModel`；呼吸/朝向/垂直偏移提升为语义化接口（不再让上层写 `group.scale`）；补 `playScript`/`stopByTypes`/`currentTrigger` 避免重构丢功能；行为无回退（三档帧率复测与 PR-0 对齐、截图逐像素一致）；新增 23 例契约测试，全量 **257 通过**；验收记录见 `docs/acceptance-log.md`「宠物运行时抽象 PetRuntime（PR-1）」；截图 `docs/evidence/2026-11-30-pr1-petruntime.png`。下一步 PR-2 需先解决 glTF 模型资产缺失 |
-| 3D 宠物（旧版粉球形象） | ✅ 当前实际形象 | **2026-11-30 更正**：这行此前标为「🗄 已替换」，但替换后的鲸鱼娘几何并不在仓库中，因此这是**当前实际渲染的形象**。含肚皮/内耳/眼部高光/腮红/手脚，ACES 色调映射 + 四点布光 + 接触阴影 + 渐变背景，待机含呼吸/眨眼/摆尾/耳朵抖动；截图 `docs/evidence/2026-11-26-pet-visual.png`、`docs/evidence/2026-11-30-pet-framerate-after.png` |
+| 3D 宠物（几何体兜底形象） | ✅ 降级兜底 | 几何体形象含肚皮/内耳/眼部高光/腮红/手脚，ACES 色调映射 + 四点布光 + 接触阴影 + 渐变背景，待机含呼吸/眨眼/摆尾/耳朵抖动；**2026-12-02 起不再是默认**：glb 加载失败或显式 `?gltf=none` 时才呈现；截图 `docs/evidence/2026-11-26-pet-visual.png`、`docs/evidence/2026-11-30-pet-framerate-after.png` |
 | 行为状态机（待机/调皮/安静/主动） | ✅ 完成 | `PetBehavior.ts:181-197` updateMischief、`:159-166` updateCare；13 个单测 |
 | 动作系统（预设/调节器/AI动作） | ✅ 完成 | `ActionSystem.ts:32-34` setTweaks 生效；唯一 TODO 是 `:160-163` loadCustomScript |
 | 音乐系统（导入/效果器/reverb/loop） | ✅ 完成 | 引擎真实（`MusicEngine.ts:103-193`）+ `MusicFxPanel.tsx` 已接入 `setEffects`/`setPitch`/`setRate`（`App.tsx:222-224`） |
@@ -70,8 +88,8 @@
 | 语音识别 | ✅ 完成 | Web Speech（默认）+ 服务端 ASR（本地 VAD 切分 + `/api/ai/voice-parse` 代理）；E2E 8/8 通过 |
 | 本地搜索/安全监控 | 🟡 半成品 | 浏览器 FS API + 模拟采样 |
 | 创作工厂 Studio | ✅ 完成 | 已修：`StudioPanel.tsx` 所有 Hook 上移到 `if (!store.open) return null` 之前，不再违反 #310；4 个渲染单测 |
-| 多宠物/成长系统 | 🟡 半成品 | 切换/换肤真实；成长数据硬编码（`petCollectionStore.ts:22-47` level 3/1/2、trust 55/10/30），与 `PetBehavior` 的 gainTrust 无同步 |
-| 宠物动作日志 | 🟡 半成品 | 记录/查询/TXT+JSON 导出真实；`persist()` 已实现（批量 20 条 / 1 分钟落盘，localStorage 兜底），`onSetLogDir` 已接线；**Tauri 文件系统落盘未接入** |
+| 多宠物/成长系统 | ✅ 完成 | 2026-12-02 打通：`PetBehavior.onGrowth` 回写 `petCollectionStore`（localStorage 持久化），切换宠物/glTF 升级时 `restoreGrowth()` 重灌；所有宠物从 Lv.1/信任 0 起步 |
+| 宠物动作日志 | ✅ 完成 | 记录/查询/TXT+JSON 导出真实；`persist()` 批量 20 条 / 1 分钟落盘；2026-12-02 接入 Tauri 命令 `pet_log_read/write`，真实写入应用数据目录 `pet-logs/actions.json`（临时文件+原子替换），浏览器环境仍用 localStorage 兜底 |
 | 商店收藏 / 评论列表 | ✅ 完成 | `StorePanel.tsx:75-112` + 服务端 reviews/favorites 已挂；收藏列表已修 |
 | 管理后台面板 | 🟡 半成品 | 四 tab 端到端可用、权限守卫生效；但 `adminPanelStore.ts:14` isAdmin 仅模块加载时求值一次 |
 | 多语言 | ✅ 完成 | 已修：13 种语言 × **185 key**，`settings.*` 13 个 key 已全部补齐；`npm run test:i18n` 校验 missing=0 extra=0；42 个单测 |
@@ -155,7 +173,7 @@ python tests/e2e/e2e_flow.py                                     # 21/21
 - **导出**：TXT / JSON 导出（浏览器 `<a download>`）—— ✅ 真实
 - **来源**：区分用户触发 / 宠物主动 / 系统 —— ✅ 真实
 - **持久化**：`persist()` 已实现（累计 20 条或距上次落盘 >1 分钟触发 `flush()`），浏览器环境用 localStorage 兜底；`onSetLogDir` 已接线 —— ✅ 真实
-- **已知限制**：Tauri 桌面环境下的文件系统落盘尚未接入，仅 localStorage + 导出
+- **桌面端落盘**（2026-12-02）：Tauri 命令 `pet_log_read` / `pet_log_write` 写入应用数据目录 `pet-logs/actions.json`；浏览器预览仍仅 localStorage + 导出
 
 ---
 
@@ -187,9 +205,9 @@ python tests/e2e/e2e_flow.py                                     # 21/21
 3. **AI 模型**：配置 `AI_API_KEY`（推荐硅基流动，便宜）
 
 ### 明确未完成（❌ / 🟡）
-- 真实支付渠道对接（微信/支付宝/Stripe）—— 当前返回 `reason:"channel_not_implemented"`，状态诚实但功能未实现
-- 管理后台统计改读 repo（`admin.rs` 仍读 HashMap）
-- 多宠物成长数据硬编码，未与行为系统同步
+- 微信/支付宝真实渠道仍需商户证书与平台签名配置；Stripe 已接入（2026-12-02）
+- ~~管理后台统计改读 repo~~ ✅ 2026-12-02 已完成
+- ~~多宠物成长数据硬编码~~ ✅ 2026-12-02 已完成
 - 移动端 App / 实体硬件（仅规划）
 - Opentelemetry Collector 实际部署验证
 
@@ -237,9 +255,9 @@ python tests/e2e/e2e_flow.py                                     # 21/21
 10. ~~客户端零测试~~ → 112 用例
 11. ~~13 个 `settings.*` key 全缺~~ → 185 key 全一致
 
-**当前真实完成度约 85%**。剩余 15% 主要是：真实支付渠道对接、真实 PG/Redis/NATS 基础设施验证、管理后台统计改读 repo、多宠物成长数据打通、移动端/硬件。
+**当前真实完成度约 92%**（2026-12-02 两批补齐后：默认 glb、快捷键、成长数据、后台统计、日志落盘、PR-4 省电、Stripe 支付、AI 管家 M2–M4、跨端桥接）。剩余主要是：微信/支付宝渠道、系统计划任务落盘、目录非对称签名、RN App/固件本体、真库实测（需 Docker）。
 
-**交付判断**：**可作为演示版交付**；作为生产版交付前必须完成——真实支付渠道对接、硬编码弱口令整改、PG 真库验证、多实例限流方案。
+**交付判断**：**可作为演示版交付**；作为生产版交付前必须完成——微信/支付宝渠道（或明确仅 Stripe）、目录签名换非对称、PG/Redis/NATS/S3 真库验证、多实例限流方案、移动端与硬件本体。
 
 ---
 

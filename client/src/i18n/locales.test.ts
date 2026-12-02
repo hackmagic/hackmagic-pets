@@ -56,6 +56,15 @@ const REQUIRED_KEYS = [
   "music.noTrack",
   "music.reset",
   "log.dirSaved",
+  "settings.powerMode",
+  "settings.powerHigh",
+  "settings.powerBalanced",
+  "settings.powerSaver",
+  "sys.performance",
+  "sys.resample",
+  "sys.fps",
+  "sys.targetFps",
+  "sys.dpr",
 ];
 
 describe("i18n 语言包一致性", () => {

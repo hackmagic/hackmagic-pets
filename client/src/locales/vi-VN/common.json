@@ -183,5 +183,20 @@
   "music.rate": "Tốc độ phát",
   "music.noTrack": "Nhập nhạc trước rồi chỉnh hiệu ứng",
   "music.reset": "Đặt lại hiệu ứng",
-  "log.dirSaved": "Đã cập nhật thư mục nhật ký"
+  "log.dirSaved": "Đã cập nhật thư mục nhật ký",
+  "settings.powerMode": "Chế độ tiết kiệm điện",
+  "settings.powerHigh": "Chất lượng cao",
+  "settings.powerBalanced": "Cân bằng",
+  "settings.powerSaver": "Tiết kiệm điện",
+  "sys.performance": "Hiệu suất",
+  "sys.resample": "Lấy mẫu lại",
+  "sys.fps": "FPS thực tế",
+  "sys.targetFps": "FPS mục tiêu",
+  "sys.logicHz": "Bước logic",
+  "sys.statePushes": "Đẩy trạng thái",
+  "sys.dpr": "Tỷ lệ kết xuất",
+  "sys.drawCalls": "Lệnh vẽ",
+  "sys.triangles": "Tam giác",
+  "sys.gpuMemory": "Hình học / kết cấu",
+  "sys.dprChanges": "Thay đổi DPR"
 }

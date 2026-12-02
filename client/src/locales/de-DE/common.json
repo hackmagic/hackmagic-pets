@@ -183,5 +183,20 @@
   "music.rate": "Wiedergabegeschwindigkeit",
   "music.noTrack": "Zuerst Musik importieren, dann Effekte anpassen",
   "music.reset": "Effekte zurücksetzen",
-  "log.dirSaved": "Log-Verzeichnis aktualisiert"
+  "log.dirSaved": "Log-Verzeichnis aktualisiert",
+  "settings.powerMode": "Energiesparmodus",
+  "settings.powerHigh": "Hohe Qualität",
+  "settings.powerBalanced": "Ausgewogen",
+  "settings.powerSaver": "Energiesparen",
+  "sys.performance": "Leistung",
+  "sys.resample": "Neu abtasten",
+  "sys.fps": "Tatsächliche FPS",
+  "sys.targetFps": "Ziel-FPS",
+  "sys.logicHz": "Logikschritte",
+  "sys.statePushes": "Status-Updates",
+  "sys.dpr": "Render-Skalierung",
+  "sys.drawCalls": "Zeichenaufrufe",
+  "sys.triangles": "Dreiecke",
+  "sys.gpuMemory": "Geometrien / Texturen",
+  "sys.dprChanges": "DPR-Änderungen"
 }

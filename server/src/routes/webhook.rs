@@ -23,7 +23,9 @@
 //! - 演示端点 `POST /api/pay/mock/:order_no/notify` 在 prod 环境返回 404（等同于路由不存在）。
 //! - 只有 `paid == true` 的回调才会补发授权（未支付绝不放货）。
 
+use axum::body::Bytes;
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::routing::post;
 use axum::{Json, Router};
 use hmac::{Hmac, Mac};
@@ -43,6 +45,7 @@ type HmacSha256 = Hmac<Sha256>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/webhook/payment", post(payment_webhook))
+        .route("/api/webhook/stripe", post(stripe_webhook))
         .route("/api/pay/mock/:order_no/notify", post(mock_notify))
 }
 
@@ -83,30 +86,13 @@ async fn payment_webhook(
     // 验签（安全关键：失败即拒绝，不再「非空即通过」）
     verify_webhook(&req, secret.as_deref(), is_prod, chrono::Utc::now().timestamp())?;
 
-    // 更新订单状态：repo 为事实来源，同时镜像到内存 HashMap（兼容 admin/orders 路由）
-    let status = if req.paid {
-        OrderStatus::Paid
-    } else {
-        OrderStatus::Cancelled
-    };
-    let order_snapshot = match state.repo.as_ref() {
-        Some(repo) => repo.find_order(&req.order_no).await,
-        None => state.orders.lock().unwrap().get(&req.order_no).cloned(),
-    };
-    if let Some(repo) = state.repo.as_ref() {
-        let _ = repo.update_order_status(&req.order_no, status).await;
-    }
-    if let Some(order) = state.orders.lock().unwrap().get_mut(&req.order_no) {
-        order.status = status;
-    }
-    // 支付成功才补发授权（未支付/取消绝不放货）
-    if req.paid {
-        if let Some(mut order) = order_snapshot {
-            order.status = OrderStatus::Paid;
-            crate::routes::orders::grant_for_order(&state, &order).await?;
-        }
-    }
-    crate::monitor::inc_order();
+    apply_payment_state(
+        &state,
+        &req.order_no,
+        req.paid,
+        Some(req.provider_txn.as_str()),
+    )
+    .await?;
 
     Ok(Json(json!({
         "message": "ok",
@@ -114,6 +100,156 @@ async fn payment_webhook(
         "provider_txn": req.provider_txn,
         "paid": req.paid,
     })))
+}
+
+/// 更新订单状态并按结果发放授权。
+/// repo 是事实来源，内存 HashMap 只作兼容镜像。
+async fn apply_payment_state(
+    state: &AppState,
+    order_no: &str,
+    paid: bool,
+    provider_txn: Option<&str>,
+) -> ApiResult<()> {
+    let status = if paid {
+        OrderStatus::Paid
+    } else {
+        OrderStatus::Cancelled
+    };
+    let order_snapshot = match state.repo.as_ref() {
+        Some(repo) => repo.find_order(order_no).await,
+        None => state.orders.lock().unwrap().get(order_no).cloned(),
+    };
+    if let Some(repo) = state.repo.as_ref() {
+        let _ = repo.update_order_status(order_no, status).await;
+    }
+    if let Some(order) = state.orders.lock().unwrap().get_mut(order_no) {
+        order.status = status;
+    }
+    // 支付成功才补发授权（未支付/取消绝不放货）
+    if paid {
+        if let Some(mut order) = order_snapshot {
+            order.status = OrderStatus::Paid;
+            crate::routes::orders::grant_for_order(state, &order).await?;
+        }
+    }
+    let _ = provider_txn; // 订单模型暂无渠道流水号字段，先记录进日志
+    tracing::info!(order_no, paid, provider_txn = provider_txn.unwrap_or(""), "payment webhook applied");
+    crate::monitor::inc_order();
+    Ok(())
+}
+
+// ============================================================
+// Stripe 官方回调（Stripe-Signature 验签，独立于自家 HMAC 协议）
+// ============================================================
+
+/// Stripe 回调：只处理 `checkout.session.completed` 且 `payment_status == "paid"`。
+///
+/// 验签失败一律 4xx；未配置 `STRIPE_WEBHOOK_SECRET` 一律 503（绝不放行）。
+/// 事件里的 `order_no` 取自下单时写入的 `client_reference_id`，不信任 URL 参数。
+async fn stripe_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Json<Value>> {
+    let secret = state
+        .config
+        .as_ref()
+        .and_then(|c| c.stripe_webhook_secret.clone())
+        .or_else(|| {
+            std::env::var("STRIPE_WEBHOOK_SECRET")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .ok_or_else(|| ApiError::ServiceUnavailable {
+            message: "Stripe Webhook 未配置验签密钥".to_string(),
+            reason: "stripe_webhook_unconfigured".to_string(),
+        })?;
+
+    let signature = headers
+        .get("stripe-signature")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !verify_stripe_signature(
+        signature,
+        &body,
+        secret.as_bytes(),
+        chrono::Utc::now().timestamp(),
+    ) {
+        return Err(ApiError::Forbidden(
+            "Stripe 回调验签失败或已过期".to_string(),
+        ));
+    }
+
+    let event: StripeEvent = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::BadRequest("Stripe 回调载荷非法".to_string()))?;
+    if event.kind != "checkout.session.completed" {
+        return Ok(Json(json!({ "received": true, "ignored": event.kind })));
+    }
+    let session = event.data.object;
+    let paid = session
+        .get("payment_status")
+        .and_then(|v| v.as_str())
+        == Some("paid");
+    let Some(order_no) = session
+        .get("metadata")
+        .and_then(|m| m.get("order_no"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    else {
+        return Err(ApiError::BadRequest(
+            "Stripe 回调缺少 order_no".to_string(),
+        ));
+    };
+    let txn = session
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    apply_payment_state(&state, order_no, paid, Some(txn)).await?;
+
+    Ok(Json(json!({
+        "received": true,
+        "order_no": order_no,
+        "paid": paid,
+        "provider_txn": txn,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+struct StripeEvent {
+    #[serde(rename = "type")]
+    kind: String,
+    data: StripeEventData,
+}
+
+#[derive(Debug, Deserialize)]
+struct StripeEventData {
+    object: serde_json::Value,
+}
+
+/// 校验 Stripe-Signature：`t=<秒>,v1=<hex>`，签名串是 `{t}.{raw_body}`。
+/// 必须使用**原始 body**——重新序列化 JSON 会改变字节，签名必然失败。
+fn verify_stripe_signature(header: &str, body: &[u8], secret: &[u8], now: i64) -> bool {
+    let mut timestamp = None;
+    let mut signatures = Vec::new();
+    for part in header.split(',') {
+        let mut kv = part.trim().splitn(2, '=');
+        match (kv.next(), kv.next()) {
+            (Some("t"), Some(v)) => timestamp = v.parse::<i64>().ok(),
+            (Some("v1"), Some(v)) => signatures.push(v),
+            _ => {}
+        }
+    }
+    let Some(ts) = timestamp else { return false };
+    if (now - ts).abs() > TIMESTAMP_TOLERANCE_SECS {
+        return false;
+    }
+    let Ok(payload) = std::str::from_utf8(body) else {
+        return false;
+    };
+    let signed = format!("{ts}.{payload}");
+    signatures
+        .iter()
+        .any(|sig| verify_hmac(secret, &signed, sig))
 }
 
 /// Mock 渠道支付通知（演示用：模拟支付成功回调）
@@ -436,5 +572,38 @@ mod tests {
     fn mock_notify_disabled_in_prod_only() {
         assert!(!mock_notify_enabled(true), "生产环境必须关闭 mock 回调端点");
         assert!(mock_notify_enabled(false), "演示/测试环境保留 mock 回调");
+    }
+
+    // ── Stripe 官方签名 ──────────────────────────────────────
+    #[test]
+    fn stripe_signature_accepts_valid_header() {
+        let now = 1_700_000_000;
+        let body = br#"{"type":"checkout.session.completed"}"#;
+        let signed = format!("{now}.{}", std::str::from_utf8(body).unwrap());
+        let sig = hmac_sha256_hex(SECRET.as_bytes(), &signed);
+        let header = format!("t={now},v1={sig}");
+        assert!(verify_stripe_signature(&header, body, SECRET.as_bytes(), now));
+    }
+
+    #[test]
+    fn stripe_signature_rejects_tampering_and_replay() {
+        let now = 1_700_000_000;
+        let body = br#"{"paid":true}"#;
+        let signed = format!("{now}.{}", std::str::from_utf8(body).unwrap());
+        let sig = hmac_sha256_hex(SECRET.as_bytes(), &signed);
+        let header = format!("t={now},v1={sig}");
+        assert!(!verify_stripe_signature(
+            &header,
+            br#"{"paid":false}"#,
+            SECRET.as_bytes(),
+            now
+        ));
+        assert!(!verify_stripe_signature(
+            &header,
+            body,
+            SECRET.as_bytes(),
+            now + TIMESTAMP_TOLERANCE_SECS + 1
+        ));
+        assert!(!verify_stripe_signature("", body, SECRET.as_bytes(), now));
     }
 }

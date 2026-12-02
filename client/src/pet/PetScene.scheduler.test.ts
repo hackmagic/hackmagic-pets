@@ -20,12 +20,14 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 const fakeRenderer = {
   domElement: null as unknown as HTMLCanvasElement,
   setSize: vi.fn(),
+  // PR-4 自适应 DPR 会读取当前倍率；mock 必须与真实 renderer 同形
   setPixelRatio: vi.fn(),
+  getPixelRatio: vi.fn(() => 1),
   setClearColor: vi.fn(),
   render: vi.fn(),
   dispose: vi.fn(),
   forceContextLoss: vi.fn(),
-  info: { memory: { geometries: 0, textures: 0 }, render: { calls: 0 } },
+  info: { memory: { geometries: 0, textures: 0 }, render: { calls: 0, triangles: 0 } },
   toneMapping: 0,
   toneMappingExposure: 0,
   outputColorSpace: "",

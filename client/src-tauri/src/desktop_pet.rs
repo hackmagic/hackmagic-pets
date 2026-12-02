@@ -441,6 +441,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::assertions_on_constants)] // 把真机结论固化成常量断言
     fn transparent_window_needs_explicit_webview_transparency() {
         // 回归说明（不是可运行的断言，而是把结论固化在测试名与注释里）：
         // 只在 tauri.conf.json 里写 transparent: true 是不够的 ——
@@ -467,11 +468,13 @@ mod tests {
     fn stored_state_drops_click_through_on_restart() {
         // 穿透状态绝不能跨重启恢复：否则用户重启后再也点不到宠物。
         let store = Store::open_in_memory().unwrap();
-        let mut state = PetWindowState::default();
-        state.click_through = true;
-        state.scale = 1.4;
-        state.x = Some(100);
-        state.y = Some(200);
+        let state = PetWindowState {
+            click_through: true,
+            scale: 1.4,
+            x: Some(100),
+            y: Some(200),
+            ..Default::default()
+        };
         save_state(&store, &state).unwrap();
 
         let loaded = load_state(&store);

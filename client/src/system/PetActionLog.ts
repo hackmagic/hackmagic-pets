@@ -6,7 +6,16 @@
  * - 可配置日志目录（默认 ./logs/pet/，可用 ConfigSystem 覆盖）
  * - 支持导出 JSON / 文本，浏览器端通过下载保存到本地目录
  * - 提供内存缓冲区供 UI 实时查询
+ * - Tauri 桌面端真实落盘到应用数据目录 `pet-logs/actions.json`；
+ *   浏览器预览环境用 localStorage 兜底
  */
+
+import { invoke } from "@tauri-apps/api/core";
+
+/** 是否运行在 Tauri 容器内（浏览器预览时不能调用 invoke） */
+function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
 
 export type ActionSource = "user" | "pet" | "system";
 
@@ -110,28 +119,58 @@ export class PetActionLog {
 
   /** 把缓冲区合并写入存储（供内部与页面卸载时调用） */
   flush(): void {
-    if (typeof localStorage === "undefined") return;
+    const stored = this.readStored();
+    // 已存日志 + 本次缓冲，按 id 去重后裁剪到上限
+    const merged = [...stored, ...this.pending];
+    const seen = new Set<string>();
+    const deduped = merged.filter((e) => {
+      if (seen.has(e.id)) return false;
+      seen.add(e.id);
+      return true;
+    });
+    const trimmed = deduped.slice(-this.maxEntries);
+    this.pending = [];
+    this.lastFlush = Date.now();
+
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(
+          PetActionLog.STORAGE_KEY,
+          JSON.stringify({ logDir: this.logDir, entries: trimmed }),
+        );
+      } catch {
+        // 浏览器存储不可用（隐私模式/超额）时继续尝试桌面端文件系统
+      }
+    }
+    if (isTauri()) void this.writeToFs(trimmed);
+  }
+
+  /** Tauri 桌面端：写入应用数据目录下的真实文件 */
+  private async writeToFs(entries: PetActionEntry[]): Promise<void> {
     try {
-      const stored = this.readStored();
-      // 已存日志 + 本次缓冲，按 id 去重后裁剪到上限
-      const merged = [...stored, ...this.pending];
+      await invoke("pet_log_write", { entries });
+    } catch (err) {
+      console.warn("[PetActionLog] 文件系统落盘失败，保留本地存储兜底", err);
+    }
+  }
+
+  /** Tauri 桌面端：启动时从文件恢复，与浏览器存储按 id 合并 */
+  private async loadFromFs(): Promise<void> {
+    try {
+      const remote = await invoke<PetActionEntry[]>("pet_log_read");
+      if (!Array.isArray(remote) || remote.length === 0) return;
+      const merged = [...this.entries, ...remote];
       const seen = new Set<string>();
-      const deduped = merged.filter((e) => {
-        if (seen.has(e.id)) return false;
-        seen.add(e.id);
-        return true;
-      });
-      const trimmed = deduped.slice(-this.maxEntries);
-      localStorage.setItem(
-        PetActionLog.STORAGE_KEY,
-        JSON.stringify({ logDir: this.logDir, entries: trimmed }),
-      );
-      this.pending = [];
-      this.lastFlush = Date.now();
-    } catch {
-      // 存储不可用（隐私模式/超额）时静默降级为纯内存日志
-      this.pending = [];
-      this.lastFlush = Date.now();
+      const deduped = merged
+        .filter((e) => {
+          if (!e || typeof e.id !== "string" || seen.has(e.id)) return false;
+          seen.add(e.id);
+          return true;
+        })
+        .sort((a, b) => a.timestamp - b.timestamp);
+      this.entries = deduped.slice(-this.maxEntries);
+    } catch (err) {
+      console.warn("[PetActionLog] 读取文件系统日志失败，使用本地存储", err);
     }
   }
 
@@ -165,6 +204,7 @@ export class PetActionLog {
     } catch {
       // 数据损坏时忽略，保持空日志
     }
+    if (isTauri()) void this.loadFromFs();
   }
 
   /** 立即把所有日志导出为 JSON 文件到本地目录 */
@@ -216,5 +256,6 @@ export class PetActionLog {
         // 忽略存储异常
       }
     }
+    if (isTauri()) void this.writeToFs([]);
   }
 }

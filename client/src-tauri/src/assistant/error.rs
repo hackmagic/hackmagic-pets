@@ -246,6 +246,6 @@ mod tests {
         let value = serde_json::to_value(AssistError::invalid_arg("windowDays", "超出范围")).unwrap();
         assert_eq!(value["code"], "ASSIST_INVALID_ARGUMENT");
         assert!(value["message"].as_str().unwrap().contains("windowDays"));
-        assert!(value["hint"].as_str().unwrap().len() > 0);
+        assert!(!value["hint"].as_str().unwrap().is_empty());
     }
 }

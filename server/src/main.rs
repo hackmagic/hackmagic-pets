@@ -12,6 +12,8 @@ mod cache;
 mod config;
 mod db;
 mod error;
+#[cfg(test)]
+mod infra_smoke;
 mod jwt;
 mod messaging;
 mod middleware;
@@ -75,14 +77,18 @@ async fn main() {
     let (publisher, task_consumer) = messaging.split();
     state.publisher = Some(publisher);
 
-    // 初始化对象存储（S3，本地端点降级本地文件）
+    // 初始化对象存储：配置了 S3 密钥就走真实 S3（含本地 MinIO），否则本地文件
     state.storage = Some(std::sync::Arc::from(storage::create_storage(
         &config.s3_endpoint,
         &config.s3_bucket,
-        "", // access_key（预留）
-        "", // secret_key（预留）
-        "auto",
-        &config.s3_endpoint,
+        &config.s3_access_key,
+        &config.s3_secret_key,
+        &config.s3_region,
+        if config.cdn_base.is_empty() {
+            &config.s3_endpoint
+        } else {
+            &config.cdn_base
+        },
     )));
 
     // 构建限流状态（默认 60s / 100 请求/IP）
@@ -147,6 +153,8 @@ fn build_app(state: AppState, rate_state: Option<rate_limit::RateLimitState>) ->
         .merge(routes::tasks::router())
         .merge(routes::upload::router())
         .merge(routes::ai::router())
+        .merge(routes::assistant::router())
+        .merge(routes::device::router())
         .merge(routes::webhook::router())
         .merge(routes::pet_memory::router())
         .merge(monitor::router())

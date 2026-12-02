@@ -16,11 +16,20 @@ export interface PetState {
   satiety: number; // 饱食度 0-100（喂食提升，随时间下降）
 }
 
+/** 成长数据快照（与 petCollectionStore 的 PetGrowth 保持一致） */
+export interface GrowthSnapshot {
+  level: number;
+  trust: number;
+  interactions: number;
+}
+
 /** 行为事件回调 */
 export interface BehaviorEvents {
   onEatIcon?: (count: number) => void;
   onCareReminder?: (text: string) => void;
   onLevelUp?: (level: number) => void;
+  /** 信任/等级/互动次数变化时触发，供上层持久化 */
+  onGrowth?: (growth: GrowthSnapshot) => void;
 }
 
 /** 成长等级阈值 */
@@ -87,6 +96,23 @@ export class PetBehavior {
       this.state.careNeeded = true;
       this.events.onLevelUp?.(this.state.level);
     }
+    this.events.onGrowth?.(this.snapshotGrowth());
+  }
+
+  /** 当前成长快照 */
+  snapshotGrowth(): GrowthSnapshot {
+    return {
+      level: this.state.level,
+      trust: this.state.trust,
+      interactions: this.state.interactions,
+    };
+  }
+
+  /** 恢复某只宠物的成长进度（切换宠物 / glTF 运行时替换后调用） */
+  restoreGrowth(growth: GrowthSnapshot): void {
+    this.state.trust = Math.max(0, Math.min(100, growth.trust));
+    this.state.interactions = Math.max(0, Math.floor(growth.interactions));
+    this.state.level = this.computeLevel();
   }
 
   /** 基于信任度计算成长等级 */

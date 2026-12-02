@@ -193,7 +193,7 @@ fn hour_of(unix: i64, offset: Option<time::UtcOffset>) -> Option<u8> {
         Some(off) => dt.to_offset(off),
         None => dt,
     };
-    Some(u8::from(dt.hour()))
+    Some(dt.hour())
 }
 
 fn date_of(unix: i64, offset: Option<time::UtcOffset>) -> String {

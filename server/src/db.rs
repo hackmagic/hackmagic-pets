@@ -14,6 +14,8 @@ use tracing::{info, warn};
 const MIGRATIONS: &[(&str, &str)] = &[
     ("001_init.sql", include_str!("../migrations/001_init.sql")),
     ("002_pet_memory.sql", include_str!("../migrations/002_pet_memory.sql")),
+    ("003_assistant.sql", include_str!("../migrations/003_assistant.sql")),
+    ("004_device_bridge.sql", include_str!("../migrations/004_device_bridge.sql")),
 ];
 
 /// 数据库实例封装（支持未连接状态）
@@ -95,9 +97,11 @@ mod tests {
     /// 迁移列表不能为空，且顺序稳定（001 建表 → 002 补强依赖 001 的表）。
     #[test]
     fn migrations_are_present_and_ordered() {
-        assert_eq!(MIGRATIONS.len(), 2);
+        assert_eq!(MIGRATIONS.len(), 4);
         assert_eq!(MIGRATIONS[0].0, "001_init.sql");
         assert_eq!(MIGRATIONS[1].0, "002_pet_memory.sql");
+        assert_eq!(MIGRATIONS[2].0, "003_assistant.sql");
+        assert_eq!(MIGRATIONS[3].0, "004_device_bridge.sql");
     }
 
     /// 回归：迁移脚本必须是幂等的。

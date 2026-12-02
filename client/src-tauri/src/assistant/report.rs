@@ -402,7 +402,8 @@ fn minute_index(key: &str) -> Option<i32> {
     let hh: i32 = time_parts.next()?.parse().ok()?;
     let mm: i32 = time_parts.next()?.parse().ok()?;
     // 只用于同一天内部的差值比较，用「当月第几天 * 1440」足够
-    Some(d * 1440 + hh * 60 + mm + (y + m) * 0)
+    let _ = (y, m); // 只用于同一天内部的差值比较
+    Some(d * 1440 + hh * 60 + mm)
 }
 
 /// 最长连续分钟数。
@@ -688,11 +689,7 @@ pub fn build(
     let totals = Totals {
         active_minutes,
         idle_minutes,
-        avg_daily_minutes: if active_days == 0 {
-            0
-        } else {
-            active_minutes / active_days
-        },
+        avg_daily_minutes: active_minutes.checked_div(active_days).unwrap_or(0),
         deep_work_blocks,
         longest_focus_minutes,
         switches,
@@ -1340,7 +1337,7 @@ mod tests {
             period("2026-11-22", "2026-11-22", 1),
         );
         assert_eq!(r.headline.id, "focus_ok");
-        assert_eq!(r.scores.focus > 50, true);
+        assert!(r.scores.focus > 50);
     }
 
     #[test]

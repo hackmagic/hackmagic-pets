@@ -183,5 +183,20 @@
   "music.rate": "Скорость воспроизведения",
   "music.noTrack": "Сначала импортируйте музыку, затем настраивайте эффекты",
   "music.reset": "Сбросить эффекты",
-  "log.dirSaved": "Каталог журналов обновлён"
+  "log.dirSaved": "Каталог журналов обновлён",
+  "settings.powerMode": "Режим энергосбережения",
+  "settings.powerHigh": "Высокое качество",
+  "settings.powerBalanced": "Баланс",
+  "settings.powerSaver": "Энергосбережение",
+  "sys.performance": "Производительность",
+  "sys.resample": "Перезамерить",
+  "sys.fps": "Фактический FPS",
+  "sys.targetFps": "Целевой FPS",
+  "sys.logicHz": "Шаги логики",
+  "sys.statePushes": "Отправки состояния",
+  "sys.dpr": "Масштаб рендера",
+  "sys.drawCalls": "Вызовы отрисовки",
+  "sys.triangles": "Треугольники",
+  "sys.gpuMemory": "Геометрии / текстуры",
+  "sys.dprChanges": "Изменения DPR"
 }

@@ -183,5 +183,20 @@
   "music.rate": "Vitesse de lecture",
   "music.noTrack": "Importez d'abord de la musique, puis ajustez les effets",
   "music.reset": "Réinitialiser les effets",
-  "log.dirSaved": "Dossier de journaux mis à jour"
+  "log.dirSaved": "Dossier de journaux mis à jour",
+  "settings.powerMode": "Mode d'économie",
+  "settings.powerHigh": "Haute qualité",
+  "settings.powerBalanced": "Équilibré",
+  "settings.powerSaver": "Économie d'énergie",
+  "sys.performance": "Performances",
+  "sys.resample": "Rééchantillonner",
+  "sys.fps": "FPS réels",
+  "sys.targetFps": "FPS cibles",
+  "sys.logicHz": "Pas logiques",
+  "sys.statePushes": "Notifications",
+  "sys.dpr": "Échelle de rendu",
+  "sys.drawCalls": "Appels de dessin",
+  "sys.triangles": "Triangles",
+  "sys.gpuMemory": "Géométries / textures",
+  "sys.dprChanges": "Changements de DPR"
 }
