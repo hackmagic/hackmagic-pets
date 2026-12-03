@@ -23,8 +23,8 @@
   - [x] 进度报告与实现记录已更新（`progress-report.md` / `implementation.md` / `user-manual.md` / `pet-game-prd.md`）
   - [x] 客户端可见文案过三语检查（实际 13 语言 × 224 key，missing=0 extra=0）
   - [x] 无新增未处理 TODO / 占位实现
-- 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.38s`
-- 测试：✅ client **31 files / 412 passed / 0 failed**（含新增 17 例）；i18n 13 语言 × 224 key 全一致
+- 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.38s`；server `cargo check --all-targets` 通过
+- 测试：✅ client **31 files / 412 passed / 0 failed**（含新增 17 例）；server **98 passed / 4 ignored**；Tauri **134 passed**；AI 服务 **38 passed**；两侧 clippy 零告警；推送后 CI run `47076118732` 全绿（client / server / ai-service / e2e 含 PG 真库）；i18n 13 语言 × 224 key 全一致
 - 实测证据（真实浏览器，`http://127.0.0.1:1420`，非单测）：
   - 自主开局：点「宠物自己玩」→ `mode=auto`，agent `mode=seek / targetId=coin-7`，无需任何按键即自行移动
   - 自主收币：12 次采样中 score **10 → 50 → 70 → 90**，9 枚金币收齐，status `won`
