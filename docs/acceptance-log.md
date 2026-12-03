@@ -24,7 +24,7 @@
   - [x] 客户端可见文案过三语检查（实际 13 语言 × 215 key，missing=0 extra=0）
   - [x] 无新增未处理 TODO / 占位实现（L2/L3 范围项已在 PRD 中标注为后续阶段）
 - 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.66s`；server `cargo check --all-targets` 通过
-- 测试：✅ client **30 files / 395 passed / 0 failed**（含新增 15 例）；server **98 passed / 4 ignored**；Tauri **134 passed**；AI 服务 **38 passed**；两侧 clippy 零告警
+- 测试：✅ client **30 files / 395 passed / 0 failed**（含新增 15 例）；server **98 passed / 4 ignored**；Tauri **134 passed**；AI 服务 **38 passed**；两侧 clippy 零告警；推送后 CI run `47072854538` 全绿（ai-service / client / server / e2e 含 PG 真库）
 - 实测证据（真实浏览器，`http://127.0.0.1:1420`，非单测）：
   - 按住 `D` 0.7 秒：宠物 x **0 → 2.24**，松开后 0.5 秒坐标不变；斜向移动归一化由单测覆盖
   - 移动碰金币：score **0 → 10**，`lastEvent=pickup`，金币目标数 9 → 8
