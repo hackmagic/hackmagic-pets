@@ -198,5 +198,12 @@
   "sys.drawCalls": "드로우 콜",
   "sys.triangles": "삼각형",
   "sys.gpuMemory": "지오메트리 / 텍스처",
-  "sys.dprChanges": "DPR 변경"
+  "sys.dprChanges": "DPR 변경",
+  "game.title": "게임",
+  "game.close": "닫기",
+  "game.start": "게임 시작",
+  "game.exit": "게임 종료",
+  "game.playing": "플레이 중: {{name}}",
+  "game.hintMove": "WASD / 방향키로 이동, 스페이스로 상호작용",
+  "game.desc.sandbox": "샌드박스 (테스트 게임)"
 }

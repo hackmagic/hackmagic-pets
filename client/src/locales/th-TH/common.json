@@ -198,5 +198,12 @@
   "sys.drawCalls": "การเรียกวาด",
   "sys.triangles": "รูปสามเหลี่ยม",
   "sys.gpuMemory": "เรขาคณิต / พื้นผิว",
-  "sys.dprChanges": "การเปลี่ยน DPR"
+  "sys.dprChanges": "การเปลี่ยน DPR",
+  "game.title": "เกม",
+  "game.close": "ปิด",
+  "game.start": "เริ่มเกม",
+  "game.exit": "ออกจากเกม",
+  "game.playing": "กำลังเล่น: {{name}}",
+  "game.hintMove": "WASD / ลูกศรเพื่อเคลื่อนที่, เว้นวรรคเพื่อโต้ตอบ",
+  "game.desc.sandbox": "แซนด์บ็อกซ์ (เกมทดสอบ)"
 }

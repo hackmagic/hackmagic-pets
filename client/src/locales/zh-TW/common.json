@@ -198,5 +198,12 @@
   "sys.drawCalls": "繪製呼叫",
   "sys.triangles": "三角面",
   "sys.gpuMemory": "幾何體 / 貼圖",
-  "sys.dprChanges": "倍率變更"
+  "sys.dprChanges": "倍率變更",
+  "game.title": "遊戲",
+  "game.close": "關閉",
+  "game.start": "開始遊戲",
+  "game.exit": "退出遊戲",
+  "game.playing": "正在玩：{{name}}",
+  "game.hintMove": "WASD / 方向鍵移動，空格互動",
+  "game.desc.sandbox": "沙盒（測試玩法）"
 }

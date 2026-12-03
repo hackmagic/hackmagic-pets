@@ -1295,3 +1295,108 @@ body {
   color: #4ade80;
   white-space: nowrap;
 }
+
+/* ── 游戏面板 ──────────────────────────────────────────────────
+   位置刻意与音乐效果面板错开（右 272px + 240 宽 ≈ 512px），
+   否则两个浮层会互相遮挡——它们都从控制栏右侧弹出。 */
+.game-panel {
+  position: absolute;
+  bottom: 64px;
+  right: 524px;
+  width: 260px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  z-index: 60;
+}
+
+.gp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.gp-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.gp-close {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 18px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.gp-close:hover {
+  color: var(--text);
+}
+
+.gp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.gp-item {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.gp-item:hover {
+  background: var(--hover, rgba(255, 255, 255, 0.05));
+}
+
+.gp-item.active {
+  border-color: var(--accent, #6aa9ff);
+  background: rgba(106, 169, 255, 0.12);
+}
+
+.gp-item-name {
+  display: block;
+}
+
+.gp-start,
+.gp-exit {
+  width: 100%;
+  padding: 9px 0;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent, #6aa9ff);
+  color: #0b1220;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.gp-exit {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.gp-playing-text {
+  font-size: 13px;
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.gp-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0 0 12px;
+  line-height: 1.5;
+}

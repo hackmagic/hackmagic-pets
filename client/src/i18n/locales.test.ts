@@ -34,6 +34,13 @@ const baseKeys = Object.keys(LOCALES[BASE]);
 
 /** 本次修复必须存在的 key（设置面板 + 音乐效果 + 日志目录提示） */
 const REQUIRED_KEYS = [
+  "game.title",
+  "game.close",
+  "game.start",
+  "game.exit",
+  "game.playing",
+  "game.hintMove",
+  "game.desc.sandbox",
   "settings.bindMode",
   "settings.dynamic",
   "settings.locked",

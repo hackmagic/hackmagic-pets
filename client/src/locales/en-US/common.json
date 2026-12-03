@@ -198,5 +198,12 @@
   "sys.drawCalls": "Draw calls",
   "sys.triangles": "Triangles",
   "sys.gpuMemory": "Geometries / textures",
-  "sys.dprChanges": "DPR changes"
+  "sys.dprChanges": "DPR changes",
+  "game.title": "Game",
+  "game.close": "Close",
+  "game.start": "Start Game",
+  "game.exit": "Exit Game",
+  "game.playing": "Playing: {{name}}",
+  "game.hintMove": "WASD / arrows to move, space to interact",
+  "game.desc.sandbox": "Sandbox (test game)"
 }

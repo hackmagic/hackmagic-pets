@@ -29,7 +29,24 @@ import {
 } from "./WhaleGirlBlueprint";
 import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
+import { useGameStore } from "../store/gameStore";
 import { getPetGrowth, usePetCollection } from "../store/petCollectionStore";
+import {
+  GameHost,
+  type GameState,
+  type PetPerformance,
+} from "../game/runtime/GameHost";
+import {
+  GameCamera,
+  type ShowcaseCameraState,
+} from "../game/runtime/GameCamera";
+import {
+  isGameKey,
+  isPauseKey,
+  translateGameKey,
+  type InputContext,
+} from "../game/runtime/GameInput";
+import type { GameFactory, PetIntent } from "../game/runtime/GameTypes";
 
 /**
  * 瞬时气泡的定时器句柄。
@@ -135,6 +152,26 @@ export class PetScene {
   /** 语音朗读（对话/关怀） */
   private voiceEnabled = false;
   private tts: LocalTTS | null = null;
+
+  // ── 游戏宿主（见 game/runtime/GameHost.ts）──────────────────────
+  /**
+   * 游戏宿主。为 null 表示不在游戏中。
+   *
+   * 宿主不自己跑循环——它在 `stepLogic()` 里被推进，这样整个客户端
+   * 始终只有一个 rAF（避免「一个场景两个循环」互相抢帧）。
+   */
+  private gameHost: GameHost | null = null;
+  /** 游戏相机控制器；进游戏时接管相机，出游戏时还原 */
+  private gameCamera: GameCamera | null = null;
+  /** 桌宠展示机位快照；退出游戏时还原相机 */
+  private showcaseCamera: ShowcaseCameraState | null = null;
+  /**
+   * 输入上下文：游戏模式下桌宠快捷键必须让位。
+   *
+   * 这不是可选优化——`d` 在桌宠是跳舞、在游戏是右移，
+   * 同时响应会让操作手感完全错乱。
+   */
+  private inputContext: InputContext = "desktop";
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -656,6 +693,166 @@ export class PetScene {
     return this.renderer.getPixelRatio();
   }
 
+  // ── 游戏宿主对外接口 ────────────────────────────────────────────
+
+  /**
+   * 进入游戏。
+   *
+   * 做了四件事：建宿主 → 起玩法 → 切相机 → 切输入上下文。
+   * 顺序有讲究——输入上下文最后切，避免在相机还没切好时
+   * 就把按键喂给玩法，玩法拿到一个错位的世界。
+   */
+  enterGame(factory: GameFactory): void {
+    this.exitGame();
+
+    this.gameHost = new GameHost({
+      scene: this.scene,
+      camera: this.camera,
+      perform: (p: PetPerformance) => this.applyGamePerformance(p),
+      log: (msg: string) => this.actionLog.log("game", "system", msg),
+    });
+
+    // 相机：先记下桌宠机位，退出时还原
+    this.showcaseCamera = {
+      position: this.camera.position.clone(),
+      lookAt: new THREE.Vector3(0, 0.69, 0),
+      fov: this.camera.fov,
+    };
+    this.gameCamera = new GameCamera(this.camera);
+
+    this.gameHost.start(factory);
+
+    // 玩法 init 失败时宿主会自降级（gameHost 仍存在但没有 controller）
+    const controller = this.gameHost.currentController;
+    if (!controller) {
+      this.gameCamera = null;
+      this.showcaseCamera = null;
+      this.gameHost = null;
+      return;
+    }
+
+    this.gameCamera.configure({ mode: "follow", world: controller.world });
+    this.gameCamera.setTarget(this.runtime.root.position.x, this.runtime.root.position.y);
+    this.gameCamera.snapToTarget();
+
+    // 输入上下文最后切
+    this.inputContext = "game";
+    useGameStore.getState().setGameState({
+      inGame: true,
+      gameId: controller.id,
+      score: 0,
+      lives: 0,
+      level: 1,
+      status: "playing",
+    });
+    this.actionLog.log("game", "user", `进入游戏：${controller.title}`);
+  }
+
+  /**
+   * 退出游戏，回到桌宠模式。
+   *
+   * 任何进游戏的状态都会被这里完整还原——相机、输入上下文、
+   * 玩法实例。这是「游戏不能污染桌宠」的保证。
+   */
+  exitGame(): void {
+    if (!this.gameHost) return;
+
+    this.gameHost.stop();
+    this.gameHost = null;
+
+    if (this.gameCamera && this.showcaseCamera) {
+      this.gameCamera.restoreShowcase(this.showcaseCamera);
+    }
+    this.gameCamera = null;
+    this.showcaseCamera = null;
+
+    this.inputContext = "desktop";
+    useGameStore.getState().clearGameState();
+    // 宠物位置复位：游戏里它被玩法驱动到了世界坐标，
+    // 不复位的话退出后会站在离展示位很远的地方（表现为「宠物不见了」）。
+    this.runtime.root.position.set(0, 0, 0);
+    this.actionLog.log("game", "system", "退出游戏，回到桌宠模式");
+  }
+
+  /**
+   * 把游戏状态镜像到 store（供 React 组件读）。
+   *
+   * 与桌宠状态共用 5Hz 推送窗口，不额外增加渲染轮次。
+   */
+  private pushGameState(): void {
+    const state = this.gameHost?.current;
+    if (!state || !this.gameHost?.active) return;
+    useGameStore.getState().setGameState({
+      inGame: true,
+      gameId: state.gameId,
+      score: state.score,
+      lives: state.lives,
+      level: state.level,
+      status: state.status,
+    });
+  }
+
+  /** 当前是否处于游戏中 */
+  get inGame(): boolean {
+    return this.gameHost !== null && this.gameHost.active;
+  }
+
+  /** 当前游戏状态快照（不在游戏中时返回 null） */
+  get gameState(): GameState | null {
+    return this.gameHost ? this.gameHost.current : null;
+  }
+
+  /**
+   * 施加宠物意图（玩家输入或 AI 决策的统一入口）。
+   *
+   * 两条来源走同一条通路——玩法不区分输入来自人还是机器。
+   */
+  applyGameIntent(intent: PetIntent): void {
+    if (!this.gameHost) return;
+    this.gameHost.applyIntent(intent);
+  }
+
+  /**
+   * 把游戏事件翻译成宠物表现。
+   *
+   * 宿主独占这个职责（玩法不碰宠物），所以表现映射只有一份。
+   */
+  private applyGamePerformance(p: PetPerformance): void {
+    if (p.action) {
+      this.runtime.playAction(p.action, { loop: p.loop ?? false });
+    }
+    if (p.expression) {
+      this.runtime.setExpression(p.expression as never);
+    }
+  }
+
+  /**
+   * 补全交互意图的目标 id。
+   *
+   * 键鼠输入只知道「按了空格」，不知道该交互哪个目标。规则：
+   * 取**离宠物最近**的那个可交互目标。这是最符合直觉的默认——
+   * 玩家看到宠物面前有个金币，按空格就该捡那个。
+   *
+   * 没有目标时返回带空 id 的意图，由玩法自行决定「无目标时该干嘛」
+   * （多数玩法会当作无效输入忽略）。
+   */
+  private resolveInteractTarget(intent: PetIntent): PetIntent {
+    if (intent.type !== "interact" || intent.targetId) return intent;
+    if (!this.gameHost) return intent;
+
+    const targets = this.gameHost.targetsWithDistance(
+      this.runtime.root.position.x,
+      this.runtime.root.position.y,
+    );
+    if (targets.length === 0) return intent;
+
+    let nearest = targets[0];
+    for (const t of targets) {
+      if ((t.distance ?? Infinity) < (nearest.distance ?? Infinity)) nearest = t;
+    }
+    return { type: "interact", targetId: nearest.id };
+  }
+
   /** 应用新的 DPR 上限，并同步 renderer 与画布尺寸 */
   private applyDprLevel(level: DprLevel, logChange = false): void {
     const from = this.getDpr();
@@ -755,6 +952,29 @@ export class PetScene {
     this.input.on((evt) => {
       // 任何输入都算交互：抬到 60fps 档，避免用户点上去时画面还在 15fps 爬
       this.markInteract();
+
+      // ── 游戏上下文：按键优先喂给玩法 ──────────────────────────
+      //
+      // 顺序很关键：游戏模式下，游戏键位**独占**这些键，桌宠快捷键
+      // 不再响应。否则按 D 会「一边跳舞一边往右走」。
+      // 未被游戏占用的键（如 Escape 之外的字母）仍然透传给桌宠，
+      // 这样「游戏中按 M 静音」这类操作仍然可用。
+      if (this.inputContext === "game" && "key" in evt && typeof evt.key === "string") {
+        const key = evt.key;
+        if (isPauseKey(key)) {
+          this.exitGame();
+          return;
+        }
+        if (isGameKey(key)) {
+          const intent = translateGameKey(key);
+          if (intent) {
+            this.gameHost?.applyIntent(this.resolveInteractTarget(intent));
+          }
+          return;
+        }
+        // 未被游戏占用 → 继续走下面的桌宠命令链路
+      }
+
       // 宠物对话回应：根据手势触发
       const g = (evt as { gesture?: string }).gesture;
       // 注意：InputManager 发出的手势名是 tap/doubleTap，不要用 DOM 的 click/dblclick 命名
@@ -1070,6 +1290,49 @@ export class PetScene {
     // 图标是按 dt 积分的表现层动画，放在固定步长里保证降帧时速度不变
     this.updateIcons(dt);
     this.runtime.update(dt);
+
+    // ── 游戏推进 ────────────────────────────────────────────────
+    //
+    // 游戏与桌宠共用同一个固定步长循环，不另起 rAF——这是避免
+    // 「一个场景两个循环互相抢帧」的根本做法。
+    //
+    // 顺序有意为之：先推进玩法（更新世界），再让相机跟随新的位置，
+    // 否则相机会慢一帧。
+    if (this.gameHost?.active) {
+      this.gameHost.update(dt);
+      // 把宠物移到玩法报告的世界坐标上
+      this.syncPetToGame();
+      if (this.gameCamera) {
+        this.gameCamera.setTarget(
+          this.runtime.root.position.x,
+          this.runtime.root.position.z,
+        );
+      }
+    }
+  }
+
+  /**
+   * 把玩法报告的宠物坐标映射到 3D 场景。
+   *
+   * **映射到 XZ 平面而不是 XY**：2D 游戏的上方向（y）在 3D 场景里
+   * 对应「向屏幕深处」（Z），而场景的 Y 轴是垂直方向。
+   * 把游戏 y 映射到场景 y 会与 `getVerticalOffset()` 抢同一个语义——
+   * 那个值被接触阴影用来判断「宠物是否离地」，被游戏占用后
+   * 宠物一往北走，影子就会误判成跳起来。
+   */
+  private syncPetToGame(): void {
+    const controller = this.gameHost?.currentController;
+    if (!controller) return;
+    let pet: { x: number; y: number } | undefined;
+    try {
+      pet = controller.snapshot().pet;
+    } catch {
+      return;
+    }
+    if (!pet) return;
+
+    this.runtime.root.position.x = pet.x;
+    this.runtime.root.position.z = -pet.y;
   }
 
   /**
@@ -1249,6 +1512,10 @@ export class PetScene {
         mat.opacity = THREE.MathUtils.clamp(0.85 - k * 6, 0.45, 0.9);
       }
       this.tuneLights(visualDt);
+      // 游戏相机跟随：按**渲染帧**推进（相机是视觉量，按逻辑步长推进
+      // 会在降帧时出现「相机跳一步停一步」的顿挫）。
+      // 用阻尼而非直接赋值，宠物一动画面才不会抖。
+      this.gameCamera?.update(visualDt);
       this.renderer.render(this.scene, this.camera);
       petStats.frames += 1;
 
@@ -1276,6 +1543,9 @@ export class PetScene {
       this.pushTimer = 0;
       usePetStore.getState().setPetState(this.behavior.state);
       petStats.statePushes += 1;
+      // 游戏状态与桌宠状态一起推：两者共用同一个 5Hz 节流窗口，
+      // 分开推会让 UI 多渲染一轮
+      this.pushGameState();
     }
 
     this.rafId = requestAnimationFrame(this.frame);
@@ -1290,6 +1560,9 @@ export class PetScene {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     this.disposers.forEach((d) => d());
+    // 游戏玩法必须先释放：玩法可能在场景里挂了对象（拾取物、地面、UI），
+    // 不 dispose 的话这些对象会留在场景里，桌面宠物反复挂载会越积越多。
+    this.exitGame();
     // 交互气泡是独立 DOM 节点，不随 renderer 一起回收，必须显式移除；
     // 否则卸载后会在宿主页面留下一个孤儿气泡。
     this.dismissBubble();

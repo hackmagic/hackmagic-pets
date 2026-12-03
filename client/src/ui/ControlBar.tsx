@@ -1,8 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { usePetStore } from "../store/petStore";
+import { useGameStore } from "../store/gameStore";
 import { Lang, LANG_NAMES, supportedLangs } from "../i18n/LanguageAdapter";
 import { ActionTweakPanel } from "./ActionTweakPanel";
 import { MusicFxPanel, type MusicFx } from "./MusicFxPanel";
+import { GamePanel } from "./GamePanel";
+import type { GameFactory } from "../game/runtime/GameTypes";
 
 interface ControlBarProps {
   onPlayAction: (id: string) => void;
@@ -14,9 +17,13 @@ interface ControlBarProps {
   onApplyTweaks: (tweaks: { amplitude: number; speed: number }) => void;
   /** 音乐效果（混响/循环/音高/速率）变化回调 */
   onApplyMusicFx: (fx: MusicFx) => void;
+  /** 进入游戏 */
+  onEnterGame: (factory: GameFactory, gameId: string) => void;
+  /** 退出游戏 */
+  onExitGame: () => void;
 }
 
-/** 底部控制栏：动作/音乐/语言/安静模式/动作调节 */
+/** 底部控制栏：动作/音乐/语言/安静模式/动作调节/游戏 */
 export function ControlBar({
   onPlayAction,
   onToggleQuiet,
@@ -26,6 +33,8 @@ export function ControlBar({
   voiceOn,
   onApplyTweaks,
   onApplyMusicFx,
+  onEnterGame,
+  onExitGame,
 }: ControlBarProps) {
   // 标准 useTranslation：语言切换自动重渲染
   const { t } = useTranslation();
@@ -34,6 +43,8 @@ export function ControlBar({
   const currentAction = usePetStore((s) => s.currentAction);
   const lang = usePetStore((s) => s.lang);
   const setMusicPlaying = usePetStore((s) => s.setMusicPlaying);
+  const inGame = useGameStore((s) => s.inGame);
+  const gameId = useGameStore((s) => s.gameId);
 
   const actions = [
     { id: "greet", label: "👋" },
@@ -97,6 +108,12 @@ export function ControlBar({
         </button>
         <ActionTweakPanel onApplyTweaks={onApplyTweaks} />
         <MusicFxPanel onApplyFx={onApplyMusicFx} />
+        <GamePanel
+          inGame={inGame}
+          currentGameId={gameId}
+          onEnter={onEnterGame}
+          onExit={onExitGame}
+        />
       </div>
 
       <div className="cb-group cb-lang">

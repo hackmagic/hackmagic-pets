@@ -198,5 +198,12 @@
   "sys.drawCalls": "Panggilan gambar",
   "sys.triangles": "Segitiga",
   "sys.gpuMemory": "Geometri / tekstur",
-  "sys.dprChanges": "Perubahan DPR"
+  "sys.dprChanges": "Perubahan DPR",
+  "game.title": "Game",
+  "game.close": "Tutup",
+  "game.start": "Mulai Game",
+  "game.exit": "Keluar Game",
+  "game.playing": "Bermain: {{name}}",
+  "game.hintMove": "WASD / panah untuk bergerak, spasi untuk berinteraksi",
+  "game.desc.sandbox": "Sandbox (game uji)"
 }

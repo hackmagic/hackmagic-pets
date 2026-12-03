@@ -2,6 +2,39 @@
 
 本项目遵循[语义化版本](https://semver.org/lang/zh-CN/)，提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)。
 
+## [未发布] - 2026-12-03
+
+**新目标落地第一阶段：宠物 × 本地小游戏 L0 宿主骨架。**
+游戏内置在客户端本地运行，宠物形象是玩家角色，既能被玩家操控，也能自己玩（自主游玩在 L2）。
+本期交付宿主骨架，让玩法可插拔、让玩家与 AI 走同一条输入通路。
+
+### 新增
+- **玩法契约** `client/src/game/runtime/GameTypes.ts`：`GameController`（玩法）/ `GameContext`（宿主提供的场景、相机、事件上报、结束通知）/ `PetIntent`（玩家与 AI 统一的意图格式）/ `GameSnapshot`（只读状态快照）
+- **游戏宿主** `GameHost.ts`：玩法生命周期（工厂产出，每次进入干净状态）、状态聚合、事件→宠物表现映射（拾取→spin/excited、受伤→alert/angry、过关→dance/happy、失败→idle/normal、胜利→dance/excited，全部复用现有动作与 glb clip，无需新资源）、事件表现冷却（拾取 400ms / 受伤 800ms / 过关 1000ms，终止事件不受冷却限制）、降级保护（玩法 init/update/snapshot 抛异常均不拖垮桌宠）
+- **游戏相机** `GameCamera.ts`：follow / fixed / overview 三策略；follow 用指数阻尼避免画面抖动；进入游戏时快照桌宠机位，退出时精确还原
+- **游戏输入** `GameInput.ts`：键位→`PetIntent` 纯函数映射（WASD + 方向键移动、空格/回车交互、Escape 退出）、键位占用判定
+- **沙盒占位玩法** `SandboxGame.ts`：L0 验证载体，含移动、边界反弹、交互事件上报、进场/退场资源清理
+- **游戏状态 store** `client/src/store/gameStore.ts`：与高频桌宠状态分离，避免订阅游戏状态的组件被 5Hz 推送带着重渲染
+- **游戏面板** `client/src/ui/GamePanel.tsx`：玩法选择 + 进入/退出；多玩法只需往列表加一条
+- 13 语言新增 7 个 key（207 key 一致）；开发期调试钩子 `window.__hackmagicScene`（仅 DEV 构建生效）
+
+### 修复（实现过程中发现）
+- 事件冷却的阻断条件多余，导致冷却期过后同类型事件永远不再表现（单元测试暴露）
+- `SandboxGame` 的 `status` 字段遮蔽契约的 `get status()`，造成无限递归（esbuild 警告但运行时才炸）
+- 游戏坐标若映射到场景 Y 会污染 `getVerticalOffset()` 语义，宠物往北走会被接触阴影误判成跳跃 —— 改为映射到 XZ 地面平面
+- 退出游戏后宠物位置不复位，会停在离展示位很远的地方（表现为「宠物不见了」）
+- `Infinity` 的时间限制经 `JSON.stringify` 变 `null`，跨端同步丢失「无限制」语义 —— 宿主统一转 `-1`
+
+### 验证
+| 门禁 | 结果 |
+|------|------|
+| `npx tsc --noEmit` | 0 错误 |
+| `npm test` | **380 passed / 29 文件**（原 332 / 25，新增 48） |
+| `npm run build` / `test:i18n` | 成功 / 13 语言 × **207 key** 一致 |
+| 浏览器实测 | 游戏内按 D 移动不触发跳舞；桌宠模式按 D 正常跳舞；退出后相机与位置完整还原 |
+
+详细设计与落地记录见 `docs/pet-game-prd.md` v2.0 §8。
+
 ## [0.5.0] - 2026-12-02
 
 **按优先级补齐开发缺口。** 第一批：真实 3D 形象默认启用、快捷键打通、成长数据不再假造、管理后台统计改读仓储、动作日志桌面端落盘。第二批：PR-4 省电与性能面板、Stripe 真实支付、真库验证、AI 管家 M2–M4、跨端/硬件桥接。

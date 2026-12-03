@@ -198,5 +198,12 @@
   "sys.drawCalls": "Вызовы отрисовки",
   "sys.triangles": "Треугольники",
   "sys.gpuMemory": "Геометрии / текстуры",
-  "sys.dprChanges": "Изменения DPR"
+  "sys.dprChanges": "Изменения DPR",
+  "game.title": "Игра",
+  "game.close": "Закрыть",
+  "game.start": "Начать игру",
+  "game.exit": "Выйти из игры",
+  "game.playing": "Идёт: {{name}}",
+  "game.hintMove": "WASD / стрелки — движение, пробел — взаимодействие",
+  "game.desc.sandbox": "Песочница (тестовая игра)"
 }

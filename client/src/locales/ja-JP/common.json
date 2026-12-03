@@ -198,5 +198,12 @@
   "sys.drawCalls": "描画呼び出し",
   "sys.triangles": "三角形数",
   "sys.gpuMemory": "ジオメトリ / テクスチャ",
-  "sys.dprChanges": "DPR変更"
+  "sys.dprChanges": "DPR変更",
+  "game.title": "ゲーム",
+  "game.close": "閉じる",
+  "game.start": "ゲーム開始",
+  "game.exit": "ゲーム終了",
+  "game.playing": "プレイ中：{{name}}",
+  "game.hintMove": "WASD / 矢印キーで移動、スペースで操作",
+  "game.desc.sandbox": "サンドボックス（テスト用）"
 }

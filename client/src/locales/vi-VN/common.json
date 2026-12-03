@@ -198,5 +198,12 @@
   "sys.drawCalls": "Lệnh vẽ",
   "sys.triangles": "Tam giác",
   "sys.gpuMemory": "Hình học / kết cấu",
-  "sys.dprChanges": "Thay đổi DPR"
+  "sys.dprChanges": "Thay đổi DPR",
+  "game.title": "Trò chơi",
+  "game.close": "Đóng",
+  "game.start": "Bắt đầu",
+  "game.exit": "Thoát trò chơi",
+  "game.playing": "Đang chơi: {{name}}",
+  "game.hintMove": "WASD / phím mũi tên để di chuyển, phím cách để tương tác",
+  "game.desc.sandbox": "Sandbox (trò chơi thử)"
 }

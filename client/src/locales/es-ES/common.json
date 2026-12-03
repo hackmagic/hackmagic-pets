@@ -198,5 +198,12 @@
   "sys.drawCalls": "Llamadas de dibujo",
   "sys.triangles": "Triángulos",
   "sys.gpuMemory": "Geometrías / texturas",
-  "sys.dprChanges": "Cambios de DPR"
+  "sys.dprChanges": "Cambios de DPR",
+  "game.title": "Juego",
+  "game.close": "Cerrar",
+  "game.start": "Empezar juego",
+  "game.exit": "Salir del juego",
+  "game.playing": "Jugando: {{name}}",
+  "game.hintMove": "WASD / flechas para moverte, espacio para interactuar",
+  "game.desc.sandbox": "Sandbox (juego de prueba)"
 }

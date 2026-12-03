@@ -198,5 +198,12 @@
   "sys.drawCalls": "Appels de dessin",
   "sys.triangles": "Triangles",
   "sys.gpuMemory": "Géométries / textures",
-  "sys.dprChanges": "Changements de DPR"
+  "sys.dprChanges": "Changements de DPR",
+  "game.title": "Jeu",
+  "game.close": "Fermer",
+  "game.start": "Lancer la partie",
+  "game.exit": "Quitter la partie",
+  "game.playing": "En cours : {{name}}",
+  "game.hintMove": "WASD / flèches pour bouger, espace pour interagir",
+  "game.desc.sandbox": "Bac à sable (jeu de test)"
 }

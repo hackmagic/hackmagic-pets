@@ -198,5 +198,12 @@
   "sys.drawCalls": "Zeichenaufrufe",
   "sys.triangles": "Dreiecke",
   "sys.gpuMemory": "Geometrien / Texturen",
-  "sys.dprChanges": "DPR-Änderungen"
+  "sys.dprChanges": "DPR-Änderungen",
+  "game.title": "Spiel",
+  "game.close": "Schließen",
+  "game.start": "Spiel starten",
+  "game.exit": "Spiel beenden",
+  "game.playing": "Läuft: {{name}}",
+  "game.hintMove": "WASD / Pfeiltasten zum Bewegen, Leertaste zum Interagieren",
+  "game.desc.sandbox": "Sandkasten (Testspiel)"
 }
