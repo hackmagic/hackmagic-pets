@@ -213,5 +213,14 @@
   "game.hintCollect": "收集金色金币，躲开红色危险物（收齐获胜）",
   "game.result.won": "通关啦！",
   "game.result.lost": "这局失败了",
-  "game.restart": "再来一局"
+  "game.restart": "再来一局",
+  "game.mode.label": "游玩模式",
+  "game.mode.player": "我来玩",
+  "game.mode.auto": "宠物自己玩",
+  "game.agent.hint": "宠物正在自己玩，随时可以点「我来玩」接管",
+  "game.agent.seek": "找金币",
+  "game.agent.flee": "躲危险",
+  "game.agent.rest": "歇一会儿",
+  "game.agent.stuck": "脱困中",
+  "game.agent.idle": "待机"
 }

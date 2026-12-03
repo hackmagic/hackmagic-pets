@@ -213,5 +213,14 @@
   "game.hintCollect": "Ambil koin emas, hindari bahaya merah (kumpulkan semua untuk menang)",
   "game.result.won": "Berhasil!",
   "game.result.lost": "Game over",
-  "game.restart": "Main lagi"
+  "game.restart": "Main lagi",
+  "game.mode.label": "Mode bermain",
+  "game.mode.player": "Saya main",
+  "game.mode.auto": "Pet main",
+  "game.agent.hint": "Pet sedang bermain sendiri — ganti kapan saja untuk mengambil alih",
+  "game.agent.seek": "Cari koin",
+  "game.agent.flee": "Menghindar",
+  "game.agent.rest": "Istirahat",
+  "game.agent.stuck": "Keluar dari jebakan",
+  "game.agent.idle": "Diam"
 }

@@ -213,5 +213,14 @@
   "game.hintCollect": "Pegue moedas douradas, desvie dos perigos vermelhos (pegue todas para vencer)",
   "game.result.won": "Fase concluída!",
   "game.result.lost": "Fim de jogo",
-  "game.restart": "Jogar de novo"
+  "game.restart": "Jogar de novo",
+  "game.mode.label": "Modo de jogo",
+  "game.mode.player": "Eu jogo",
+  "game.mode.auto": "Pet joga",
+  "game.agent.hint": "Seu pet está jogando sozinho — mude quando quiser para assumir",
+  "game.agent.seek": "Procurando moedas",
+  "game.agent.flee": "Desviando",
+  "game.agent.rest": "Descansando",
+  "game.agent.stuck": "Saindo da parede",
+  "game.agent.idle": "Ocioso"
 }

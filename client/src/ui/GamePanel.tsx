@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { CollectGame } from "../game/runtime/CollectGame";
 import { SandboxGame } from "../game/runtime/SandboxGame";
 import type { GameFactory } from "../game/runtime/GameTypes";
-import { useGameStore } from "../store/gameStore";
+import { useGameStore, type GameMode } from "../store/gameStore";
 
 /**
  * 可选玩法列表。
@@ -30,9 +30,11 @@ interface GamePanelProps {
   /** 当前游戏 id */
   currentGameId: string | null;
   /** 进入游戏 */
-  onEnter: (factory: GameFactory, gameId: string) => void;
+  onEnter: (factory: GameFactory, gameId: string, mode: GameMode) => void;
   /** 退出游戏 */
   onExit: () => void;
+  /** 切换玩家/自主模式（游戏中也可随时接管） */
+  onSetMode: (mode: GameMode) => void;
 }
 
 /** 时间显示：-1 是宿主的「无限制」哨兵值 */
@@ -51,11 +53,12 @@ export function GamePanel({
   currentGameId,
   onEnter,
   onExit,
+  onSetMode,
 }: GamePanelProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(GAMES[0].id);
-  const { score, lives, timeLeft, status } = useGameStore();
+  const { score, lives, timeLeft, status, mode, agentMode } = useGameStore();
 
   // 游戏中自动打开面板，用户能看到当前状态与退出入口
   useEffect(() => {
@@ -97,7 +100,27 @@ export function GamePanel({
               {t("game.hud.time")} <b>{formatTime(timeLeft)}</b>
             </span>
           </div>
-          <p className="gp-hint">{t("game.hintMove")}</p>
+          <div className="gp-mode-switch" role="group" aria-label={t("game.mode.label")}>
+            <button
+              className={`gp-mode ${mode === "player" ? "active" : ""}`}
+              onClick={() => onSetMode("player")}
+            >
+              {t("game.mode.player")}
+            </button>
+            <button
+              className={`gp-mode ${mode === "auto" ? "active" : ""}`}
+              onClick={() => onSetMode("auto")}
+            >
+              {t("game.mode.auto")}
+            </button>
+          </div>
+          {mode === "auto" && (
+            <p className="gp-hint gp-agent-hint">
+              {t("game.agent.hint")}
+              {agentMode && <span className="gp-agent-mode">{t(`game.agent.${agentMode}`)}</span>}
+            </p>
+          )}
+          {mode === "player" && <p className="gp-hint">{t("game.hintMove")}</p>}
           {currentGameId === "collect" && <p className="gp-hint">{t("game.hintCollect")}</p>}
           {(status === "won" || status === "lost") && (
             <div className="gp-result" role="status">
@@ -107,7 +130,7 @@ export function GamePanel({
               <button
                 className="gp-restart"
                 onClick={() => {
-                  if (current) onEnter(current.factory, current.id);
+                  if (current) onEnter(current.factory, current.id, mode);
                 }}
               >
                 {t("game.restart")}
@@ -131,11 +154,28 @@ export function GamePanel({
               </button>
             ))}
           </div>
+          <div className="gp-mode-switch" role="group" aria-label={t("game.mode.label")}>
+            <button
+              className={`gp-mode ${mode === "player" ? "active" : ""}`}
+              onClick={() => onSetMode("player")}
+            >
+              {t("game.mode.player")}
+            </button>
+            <button
+              className={`gp-mode ${mode === "auto" ? "active" : ""}`}
+              onClick={() => onSetMode("auto")}
+            >
+              {t("game.mode.auto")}
+            </button>
+          </div>
+          <p className="gp-hint">
+            {mode === "auto" ? t("game.agent.hint") : t("game.hintMove")}
+          </p>
           <button
             className="gp-start"
             onClick={() => {
               const g = GAMES.find((x) => x.id === selected);
-              if (g) onEnter(g.factory, g.id);
+              if (g) onEnter(g.factory, g.id, mode);
             }}
           >
             {t("game.start")}

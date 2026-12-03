@@ -213,5 +213,14 @@
   "game.hintCollect": "Goldmünzen sammeln, rote Gefahren ausweichen (alle sammeln zum Sieg)",
   "game.result.won": "Geschafft!",
   "game.result.lost": "Spiel verloren",
-  "game.restart": "Nochmal"
+  "game.restart": "Nochmal",
+  "game.mode.label": "Spielmodus",
+  "game.mode.player": "Ich spiele",
+  "game.mode.auto": "Pet spielt",
+  "game.agent.hint": "Dein Pet spielt selbstständig — wechsle jederzeit zur Steuerung",
+  "game.agent.seek": "Münzen suchen",
+  "game.agent.flee": "Gefahr ausweichen",
+  "game.agent.rest": "Ruht sich aus",
+  "game.agent.stuck": "Befreit sich",
+  "game.agent.idle": "Leerlauf"
 }

@@ -213,5 +213,14 @@
   "game.hintCollect": "금색 동전을 모으고 빨간 장애물을 피하세요 (모두 모으면 승리)",
   "game.result.won": "클리어!",
   "game.result.lost": "게임 오버",
-  "game.restart": "다시 하기"
+  "game.restart": "다시 하기",
+  "game.mode.label": "플레이 모드",
+  "game.mode.player": "내가 하기",
+  "game.mode.auto": "펫이 하기",
+  "game.agent.hint": "펫이 자동으로 놀고 있어요. 언제든지 직접 하기로 넘어갈 수 있어요",
+  "game.agent.seek": "동전 찾기",
+  "game.agent.flee": "위험 회피",
+  "game.agent.rest": "쉬는 중",
+  "game.agent.stuck": "벗어나는 중",
+  "game.agent.idle": "대기"
 }

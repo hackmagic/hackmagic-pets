@@ -12,11 +12,20 @@ import { create } from "zustand";
  * 这里只是把关键字段镜像出来给 React 组件读——
  * 与 `petStore.petState` 的做法一致。
  */
+/** 游玩模式：玩家操作 or 宠物自主游玩 */
+export type GameMode = "player" | "auto";
+
 interface GameStoreState {
   /** 是否在游戏中 */
   inGame: boolean;
   /** 当前玩法 id */
   gameId: string | null;
+  /** 当前游玩模式（L2：自主游玩） */
+  mode: GameMode;
+  /** 自主决策形态（seek/flee/rest/stuck/idle）；玩家模式为 null */
+  agentMode: string | null;
+  /** 设置游玩模式 */
+  setMode: (mode: GameMode) => void;
   /** 当前分数 */
   score: number;
   /** 当前生命数 */
@@ -28,7 +37,7 @@ interface GameStoreState {
   /** 玩法状态 */
   status: "playing" | "won" | "lost" | "paused";
   /** actions */
-  setGameState: (s: Partial<Omit<GameStoreState, "setGameState">>) => void;
+  setGameState: (s: Partial<Omit<GameStoreState, "setGameState" | "setMode">>) => void;
   /** 退出游戏时清空 */
   clearGameState: () => void;
 }
@@ -36,20 +45,25 @@ interface GameStoreState {
 export const useGameStore = create<GameStoreState>((set) => ({
   inGame: false,
   gameId: null,
+  mode: "player",
+  agentMode: null,
   score: 0,
   lives: 0,
   level: 1,
   timeLeft: 0,
   status: "playing",
+  setMode: (mode) => set({ mode }),
   setGameState: (s) => set(s),
   clearGameState: () =>
     set({
       inGame: false,
       gameId: null,
+      // 模式选择是用户偏好，退出游戏不重置（下次进入沿用上次选择）
       score: 0,
       lives: 0,
       level: 1,
       timeLeft: 0,
       status: "playing",
+      agentMode: null,
     }),
 }));

@@ -12,6 +12,22 @@
 
 ---
 
+## 2026-12-03 本地小游戏 L2（宠物自主游玩）
+
+> 按 `docs/acceptance.md` 六步流程验收，记录见 `docs/acceptance-log.md`。
+
+| 项目 | 状态 | 落地位置 / 证据 |
+|------|------|----------------|
+| PetAgent 效用决策 | ✅ 完成 | `client/src/game/ai/PetAgent.ts`：避险 > 脱困 > 休息 > 收集的优先级；价值/距离/风险/无聊探索/疲惫惩罚；目标锁定防抖动；17 例单测 |
+| 行为状态机联动 | ✅ 完成 | `PetBehavior.state.energy/boredom/satiety` 直接喂入决策；低能量/低饱食触发休息（带冷却），无聊时偏好远处目标探索 |
+| 玩家/自主双模式 | ✅ 完成 | `gameStore.mode` + `PetScene.setGameMode()`；两条模式共用同一 `applyIntent` 通路，**切换不重开局**，分数/生命/时间保留；游戏中可随时接管 |
+| 成长反哺 | ✅ 完成 | 自主通关经 `behavior.gainTrust()` → `onGrowth` → `petCollectionStore` 回写；实测 trust 0→2、interactions 0→1 |
+| UI 与文案 | ✅ 完成 | `GamePanel` 模式切换 + 决策形态标签（找金币/躲危险/歇一会儿/脱困中）；13 语言同步 +9 key |
+
+**验证**：客户端 31 文件 / **412 通过**、`tsc --noEmit` 0 错误、13 语言 × 224 key 一致、`npm run build` 成功；浏览器实测自主收齐 9 金币通关（分数 10→90）、观察到 `flee` 9 次且生命保持 3、玩家接管后按键生效、退出后相机/位置/模式完整还原；截图 `docs/evidence/2026-12-03-l2-autonomous-victory.png`。
+
+---
+
 ## 2026-12-03 本地小游戏 L1（收集躲避）
 
 > 按 `docs/acceptance.md` 六步流程验收，记录见 `docs/acceptance-log.md`。
@@ -62,7 +78,7 @@
 | **监控告警** | ✅ 80% | 告警规则/看板就绪；`record_request()` 已接入中间件，`http_requests_total` 真实增长；AI `/metrics` 已修 |
 | **一键启动/日志** | ✅ 85% | 动作日志批量落盘；Tauri 下真实写入应用数据目录（原子替换），浏览器保留 localStorage 兜底 |
 | **AI 生活管家（M0–M4 代码）** | 🟡 M0 已验收；M2/M3 已实装；M4 部分 | 引导/档案/授权/钥匙串/Provider/宠物提醒/本地库（M0）；习惯挖掘 + 自动化执行审计（M2）；记忆分层 + 安全规则 + Agent Pack（M3）；托管代理配额 + 目录后台 + macOS 骨架（M4，需 PG 与真实签名）；第二人复核签字按用户要求暂不处理 |
-| **本地小游戏（宠物 × 游戏）** | ✅ L0 宿主骨架 + L1 收集躲避已验收 | 目标与架构见 `docs/pet-game-prd.md` v2.0：游戏内置客户端本地运行，宠物为玩家角色，支持玩家操控与宠物自主游玩双模式。**2026-12-03 完成 L0**：`GameHost` + `GameController` 契约 + 游戏相机 + 输入上下文隔离 + 沙盒占位玩法 + 游戏面板（复用现有 glb / `PetRuntime` / 动作库 / 行为状态机，零新资产）。**同日完成 L1**：`CollectGame` 收集躲避（按住持续移动、自动/空格拾取、巡逻危险物、生命/无敌、计时、胜负结算、HUD 与重开），12 例单测；浏览器实测按住 D 移动 x 0→2.24、收集金币得分 0→10、碰危险物掉命 3→2、超时判负、收齐 9 金币得分 90 判胜、重开重置、Esc 退出后相机/位置还原、失焦不卡键、桌宠/游戏快捷键隔离（clip idle↔dance）。验收记录：`docs/acceptance-log.md`「L1 收集躲避玩法」；截图 `docs/evidence/2026-12-03-l1-collect-gameplay.png`、`2026-12-03-l1-collect-victory.png`。L2 宠物自主游玩未开始 |
+| **本地小游戏（宠物 × 游戏）** | ✅ L0 宿主骨架 + L1 收集躲避 + L2 自主游玩已验收 | 目标与架构见 `docs/pet-game-prd.md` v2.0：游戏内置客户端本地运行，宠物为玩家角色，支持玩家操控与宠物自主游玩双模式。**2026-12-03 完成 L0**：`GameHost` + `GameController` 契约 + 游戏相机 + 输入上下文隔离 + 沙盒占位玩法 + 游戏面板（复用现有 glb / `PetRuntime` / 动作库 / 行为状态机，零新资产）。**同日完成 L1**：`CollectGame` 收集躲避（按住持续移动、自动/空格拾取、巡逻危险物、生命/无敌、计时、胜负结算、HUD 与重开），12 例单测；浏览器实测按住 D 移动 x 0→2.24、收集金币得分 0→10、碰危险物掉命 3→2、超时判负、收齐 9 金币得分 90 判胜、重开重置、Esc 退出后相机/位置还原、失焦不卡键、桌宠/游戏快捷键隔离（clip idle↔dance）。验收记录：`docs/acceptance-log.md`「L1 收集躲避玩法」；截图 `docs/evidence/2026-12-03-l1-collect-gameplay.png`、`2026-12-03-l1-collect-victory.png`。**同日完成 L2**：`PetAgent` 效用决策（避险/脱困/休息/收集四级优先级）+ 行为状态机联动 + 玩家/自主双模式随时切换不重开局 + 自主通关成长反哺；17 例单测；浏览器实测自主收齐 9 金币通关、避险 9 次生命不掉、玩家接管按键生效、退出完整还原。验收记录：`docs/acceptance-log.md`「L2 宠物自主游玩」；截图 `docs/evidence/2026-12-03-l2-autonomous-victory.png` |
 
 ---
 

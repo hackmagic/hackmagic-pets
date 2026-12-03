@@ -213,5 +213,14 @@
   "game.hintCollect": "Собирайте золотые монеты, избегайте красных опасностей (соберите все для победы)",
   "game.result.won": "Уровень пройден!",
   "game.result.lost": "Поражение",
-  "game.restart": "Ещё раз"
+  "game.restart": "Ещё раз",
+  "game.mode.label": "Режим игры",
+  "game.mode.player": "Я играю",
+  "game.mode.auto": "Питомец играет",
+  "game.agent.hint": "Питомец играет сам — переключитесь, чтобы взять управление",
+  "game.agent.seek": "Ищет монеты",
+  "game.agent.flee": "Уворачивается",
+  "game.agent.rest": "Отдыхает",
+  "game.agent.stuck": "Выбирается",
+  "game.agent.idle": "Ожидание"
 }

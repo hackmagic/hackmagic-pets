@@ -24,6 +24,7 @@ import { buildEffects, type MusicFx } from "./ui/MusicFxPanel";
 import AssistantPanel from "./assistant/AssistantPanel";
 import ReportPanel from "./assistant/ReportPanel";
 import type { GameFactory } from "./game/runtime/GameTypes";
+import { useGameStore, type GameMode } from "./store/gameStore";
 import DesktopPetSettings from "./assistant/DesktopPetSettings";
 import { useAssistantStore } from "./assistant/assistantStore";
 import { CONSENT_ACTION_ID, PetNudgeGate, bubbleFor } from "./assistant/petBridge";
@@ -265,18 +266,27 @@ export default function App() {
    * 游戏与桌宠共用同一个 Three.js 场景（PetScene），所以这里只传玩法工厂，
    * 由 PetScene 负责建宿主、切相机、切输入上下文。
    */
-  const handleEnterGame = (factory: GameFactory, gameId: string) => {
+  const handleEnterGame = (factory: GameFactory, gameId: string, mode: GameMode) => {
     const scene = sceneRef.current;
     if (!scene) return;
-    scene.enterGame(factory);
+    scene.enterGame(factory, mode);
     // 进游戏后把桌面快捷键让位给游戏（PetScene 内部已切上下文），
     // 这里只做 UI 侧的提示更新
-    console.info(`[App] 进入游戏：${gameId}`);
+    console.info(`[App] 进入游戏：${gameId}（${mode}）`);
   };
 
   /** 退出游戏，回到桌宠模式 */
   const handleExitGame = () => {
     sceneRef.current?.exitGame();
+  };
+
+  /**
+   * 切换游玩模式。游戏中交给 PetScene 即时切换（不重开局）；
+   * 不在游戏中时只改 store，作为下一次进入的默认模式。
+   */
+  const handleSetGameMode = (mode: GameMode) => {
+    useGameStore.getState().setMode(mode);
+    sceneRef.current?.setGameMode(mode);
   };
 
   /** 应用设置到场景（音量/语音等） */
@@ -398,6 +408,7 @@ export default function App() {
         onApplyMusicFx={handleApplyMusicFx}
         onEnterGame={handleEnterGame}
         onExitGame={handleExitGame}
+        onSetGameMode={handleSetGameMode}
       />
       <CommandPanel
         lang={lang}

@@ -213,5 +213,14 @@
   "game.hintCollect": "金色のコインを集め、赤い障害物を避けよう（全部集めると勝ち）",
   "game.result.won": "クリア！",
   "game.result.lost": "ゲームオーバー",
-  "game.restart": "もう一度"
+  "game.restart": "もう一度",
+  "game.mode.label": "プレイモード",
+  "game.mode.player": "自分で遊ぶ",
+  "game.mode.auto": "ペットが遊ぶ",
+  "game.agent.hint": "ペットが自動で遊んでいます。「自分で遊ぶ」でいつでも接管できます",
+  "game.agent.seek": "コインを探す",
+  "game.agent.flee": "危険回避",
+  "game.agent.rest": "休憩中",
+  "game.agent.stuck": "脱出中",
+  "game.agent.idle": "待機"
 }

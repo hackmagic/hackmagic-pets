@@ -6,6 +6,7 @@ import { ActionTweakPanel } from "./ActionTweakPanel";
 import { MusicFxPanel, type MusicFx } from "./MusicFxPanel";
 import { GamePanel } from "./GamePanel";
 import type { GameFactory } from "../game/runtime/GameTypes";
+import type { GameMode } from "../store/gameStore";
 
 interface ControlBarProps {
   onPlayAction: (id: string) => void;
@@ -18,9 +19,11 @@ interface ControlBarProps {
   /** 音乐效果（混响/循环/音高/速率）变化回调 */
   onApplyMusicFx: (fx: MusicFx) => void;
   /** 进入游戏 */
-  onEnterGame: (factory: GameFactory, gameId: string) => void;
+  onEnterGame: (factory: GameFactory, gameId: string, mode: GameMode) => void;
   /** 退出游戏 */
   onExitGame: () => void;
+  /** 切换玩家/自主模式 */
+  onSetGameMode: (mode: GameMode) => void;
 }
 
 /** 底部控制栏：动作/音乐/语言/安静模式/动作调节/游戏 */
@@ -35,6 +38,7 @@ export function ControlBar({
   onApplyMusicFx,
   onEnterGame,
   onExitGame,
+  onSetGameMode,
 }: ControlBarProps) {
   // 标准 useTranslation：语言切换自动重渲染
   const { t } = useTranslation();
@@ -113,6 +117,7 @@ export function ControlBar({
           currentGameId={gameId}
           onEnter={onEnterGame}
           onExit={onExitGame}
+          onSetMode={onSetGameMode}
         />
       </div>
 

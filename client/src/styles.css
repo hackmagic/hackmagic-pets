@@ -1401,6 +1401,53 @@ body {
   line-height: 1.5;
 }
 
+/* L2 游玩模式切换：玩家 ↔ 宠物自主 */
+.gp-mode-switch {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.gp-mode {
+  flex: 1;
+  padding: 7px 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.gp-mode:hover {
+  color: var(--text);
+  border-color: var(--accent, #6aa9ff);
+}
+
+.gp-mode.active {
+  background: var(--accent, #6aa9ff);
+  border-color: var(--accent, #6aa9ff);
+  color: #0b1220;
+  font-weight: 600;
+}
+
+.gp-agent-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gp-agent-mode {
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(106, 169, 255, 0.16);
+  color: var(--accent, #6aa9ff);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .gp-hud {
   display: flex;
   gap: 10px;

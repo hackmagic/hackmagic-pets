@@ -213,5 +213,14 @@
   "game.hintCollect": "收集金色硬幣，避開紅色危險物（收齊獲勝）",
   "game.result.won": "通關啦！",
   "game.result.lost": "這局失敗了",
-  "game.restart": "再來一局"
+  "game.restart": "再來一局",
+  "game.mode.label": "遊玩模式",
+  "game.mode.player": "我來玩",
+  "game.mode.auto": "寵物自己玩",
+  "game.agent.hint": "寵物正在自己玩，隨時可以點「我來玩」接管",
+  "game.agent.seek": "找金幣",
+  "game.agent.flee": "躲危險",
+  "game.agent.rest": "歇一會兒",
+  "game.agent.stuck": "脫困中",
+  "game.agent.idle": "待機"
 }

@@ -29,7 +29,8 @@ import {
 } from "./WhaleGirlBlueprint";
 import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
-import { useGameStore } from "../store/gameStore";
+import { useGameStore, type GameMode } from "../store/gameStore";
+import { PetAgent } from "../game/ai/PetAgent";
 import { getPetGrowth, usePetCollection } from "../store/petCollectionStore";
 import {
   GameHost,
@@ -176,6 +177,13 @@ export class PetScene {
   private inputContext: InputContext = "desktop";
   /** 当前按住的游戏按键；每个逻辑步合成一次移动意图 */
   private gameKeys = new Set<string>();
+  /**
+   * L2 自主游玩决策器。为 null 表示玩家模式——
+   * 用「有没有实例」表达模式，避免多一个布尔字段与状态不同步。
+   */
+  private petAgent: PetAgent | null = null;
+  /** 上一帧的游戏状态，用于检测结算（只结算一次） */
+  private lastGameStatus: string | null = null;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -683,6 +691,10 @@ export class PetScene {
             return [];
           }
         },
+        // L2 自主游玩探针：模式 + 当前决策形态/目标，供验收脚本断言
+        mode: () => (this.petAgent ? "auto" : "player"),
+        agent: () => this.petAgent?.decision ?? null,
+        setMode: (mode: GameMode) => this.setGameMode(mode),
       };
     }
     this.markInteract();
@@ -731,7 +743,7 @@ export class PetScene {
    * 顺序有讲究——输入上下文最后切，避免在相机还没切好时
    * 就把按键喂给玩法，玩法拿到一个错位的世界。
    */
-  enterGame(factory: GameFactory): void {
+  enterGame(factory: GameFactory, mode: GameMode = "player"): void {
     this.exitGame();
     this.gameKeys.clear();
 
@@ -772,6 +784,7 @@ export class PetScene {
 
     // 输入上下文最后切
     this.inputContext = "game";
+    this.setGameMode(mode);
     useGameStore.getState().setGameState({
       inGame: true,
       gameId: controller.id,
@@ -781,7 +794,32 @@ export class PetScene {
       status: "playing",
       timeLeft: 0,
     });
-    this.actionLog.log("game", "user", `进入游戏：${controller.title}`);
+    this.actionLog.log(
+      "game",
+      "user",
+      `进入游戏：${controller.title}（${mode === "auto" ? "宠物自主游玩" : "玩家操作"}）`,
+    );
+  }
+
+  /**
+   * 切换游玩模式（玩家 ↔ 宠物自主）。
+   *
+   * 两条模式共用同一玩法实例与同一 `applyIntent` 通路——切换不重开局，
+   * 分数/生命/时间全部保留，玩家可以随时接管或交还控制权。
+   */
+  setGameMode(mode: GameMode): void {
+    if (!this.gameHost?.active) return;
+    if (mode === "auto") {
+      if (!this.petAgent) this.petAgent = new PetAgent();
+      this.petAgent.reset();
+      this.gameKeys.clear();
+      this.actionLog.log("game", "system", "宠物接管操作，开始自主游玩");
+    } else {
+      this.petAgent = null;
+      this.gameKeys.clear();
+      this.actionLog.log("game", "system", "玩家接管操作");
+    }
+    useGameStore.getState().setMode(mode);
   }
 
   /**
@@ -795,6 +833,8 @@ export class PetScene {
 
     this.gameHost.stop();
     this.gameHost = null;
+    this.petAgent = null;
+    this.lastGameStatus = null;
 
     if (this.gameCamera && this.showcaseCamera) {
       this.gameCamera.restoreShowcase(this.showcaseCamera);
@@ -1350,11 +1390,7 @@ export class PetScene {
     // 顺序有意为之：先推进玩法（更新世界），再让相机跟随新的位置，
     // 否则相机会慢一帧。
     if (this.gameHost?.active) {
-      // 按住持续移动：每个固定步长重新合成一次意图。
-      // 没有按键时发 idle，让玩法停下——否则 keyup 事件与逻辑步之间
-      // 的时间差会让宠物多滑一小段。
-      const moveIntent = gameMoveIntent(this.gameKeys);
-      this.gameHost.applyIntent(moveIntent ?? { type: "idle" });
+      this.gameHost.applyIntent(this.resolveGameIntent(dt));
       this.gameHost.update(dt);
       // 把宠物移到玩法报告的世界坐标上
       this.syncPetToGame();
@@ -1364,7 +1400,69 @@ export class PetScene {
           this.runtime.root.position.z,
         );
       }
+      this.detectGameOutcome();
     }
+  }
+
+  /**
+   * 合成当前逻辑步的意图。
+   *
+   * 玩家模式：按住持续移动，松手/无键发 idle（避免 keyup 与逻辑步的时间差
+   * 让宠物多滑一小段）。自主模式：PetAgent 读快照与宠物状态产出意图。
+   * **两者走同一条 applyIntent 通路**——玩法不知道输入来自谁（设计约束 2）。
+   */
+  private resolveGameIntent(dt: number): PetIntent {
+    if (!this.petAgent || !this.gameHost) {
+      return gameMoveIntent(this.gameKeys) ?? { type: "idle" };
+    }
+    const controller = this.gameHost.currentController;
+    if (!controller) return { type: "idle" };
+    const snapshot = controller.snapshot();
+    const pet = snapshot.pet ?? {
+      x: this.runtime.root.position.x,
+      y: -this.runtime.root.position.z,
+    };
+    const intent = this.petAgent.decide({
+      snapshot,
+      pet: { x: pet.x, y: pet.y },
+      petState: this.behavior.state,
+      world: controller.world,
+      dt,
+    });
+
+    // 表现层反馈：把决策形态镜像给 UI（5Hz 推送窗口里一起带走）
+    const agent = this.petAgent.decision;
+    if (useGameStore.getState().agentMode !== agent.mode) {
+      useGameStore.getState().setGameState({ agentMode: agent.mode });
+    }
+    return intent;
+  }
+
+  /**
+   * 检测一局的结算跃迁，并把自主游玩的表现回写到成长数据。
+   *
+   * 只在 playing → won/lost 的那一帧处理一次。成长走现有
+   * `behavior.gainTrust` → `onGrowth` → `petCollectionStore` 通路，
+   * 自主游玩通关同样能让宠物成长（PRD §4.2 第 4 点）。
+   */
+  private detectGameOutcome(): void {
+    const status = this.gameHost?.current.status ?? null;
+    if (status === this.lastGameStatus) return;
+    const previous = this.lastGameStatus;
+    this.lastGameStatus = status;
+
+    if (!this.petAgent || status !== "won") return;
+    if (previous === null) return; // 刚进场不是结算
+
+    const score = this.gameHost?.current.score ?? 0;
+    const gain = Math.min(4, 1 + Math.floor(score / 50));
+    this.behavior.gainTrust(gain);
+    this.actionLog.log(
+      "game",
+      "pet",
+      `宠物自主通关，成长 +${gain}（得分 ${score}）`,
+    );
+    this.showBubble(`自己通关啦！信任 +${gain}`);
   }
 
   /**

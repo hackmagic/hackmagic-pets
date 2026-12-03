@@ -213,5 +213,14 @@
   "game.hintCollect": "Grab gold coins, dodge red hazards (collect all to win)",
   "game.result.won": "You cleared it!",
   "game.result.lost": "Game over",
-  "game.restart": "Play again"
+  "game.restart": "Play again",
+  "game.mode.label": "Play mode",
+  "game.mode.player": "I'll play",
+  "game.mode.auto": "Pet plays",
+  "game.agent.hint": "Your pet is playing on its own — switch anytime to take over",
+  "game.agent.seek": "Seeking coins",
+  "game.agent.flee": "Dodging",
+  "game.agent.rest": "Resting",
+  "game.agent.stuck": "Unsticking",
+  "game.agent.idle": "Idle"
 }

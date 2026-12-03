@@ -213,5 +213,14 @@
   "game.hintCollect": "Nhặt xu vàng, né vật nguy hiểm màu đỏ (nhặt đủ để thắng)",
   "game.result.won": "Hoàn thành!",
   "game.result.lost": "Thua rồi",
-  "game.restart": "Chơi lại"
+  "game.restart": "Chơi lại",
+  "game.mode.label": "Chế độ chơi",
+  "game.mode.player": "Tôi chơi",
+  "game.mode.auto": "Thú cưng chơi",
+  "game.agent.hint": "Thú cưng đang tự chơi — đổi bất cứ lúc để tiếp quản",
+  "game.agent.seek": "Tìm xu",
+  "game.agent.flee": "Né nguy hiểm",
+  "game.agent.rest": "Nghỉ ngơi",
+  "game.agent.stuck": "Thoát kẹt",
+  "game.agent.idle": "Chờ"
 }

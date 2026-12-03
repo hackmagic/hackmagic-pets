@@ -213,5 +213,14 @@
   "game.hintCollect": "เก็บเหรียญทอง หลบอันตรายสีแดง (เก็บให้หมดเพื่อชนะ)",
   "game.result.won": "ผ่านด่านแล้ว!",
   "game.result.lost": "เกมโอเวอร์",
-  "game.restart": "เล่นอีกครั้ง"
+  "game.restart": "เล่นอีกครั้ง",
+  "game.mode.label": "โหมดเล่น",
+  "game.mode.player": "ฉันเล่น",
+  "game.mode.auto": "สัตว์เลี้ยงเล่น",
+  "game.agent.hint": "สัตว์เลี้ยงกำลังเล่นเอง เปลี่ยนได้เมื่อไหร่ก็ได้",
+  "game.agent.seek": "หาเหรียญ",
+  "game.agent.flee": "หลบอันตราย",
+  "game.agent.rest": "พักผ่อน",
+  "game.agent.stuck": "กำลังหลุด",
+  "game.agent.idle": "รออยู่"
 }

@@ -213,5 +213,14 @@
   "game.hintCollect": "Recoge monedas de oro, esquiva peligros rojos (recoge todas para ganar)",
   "game.result.won": "¡Nivel superado!",
   "game.result.lost": "Partida perdida",
-  "game.restart": "Jugar de nuevo"
+  "game.restart": "Jugar de nuevo",
+  "game.mode.label": "Modo de juego",
+  "game.mode.player": "Yo juego",
+  "game.mode.auto": "La mascota juega",
+  "game.agent.hint": "Tu mascota juega sola — cambia cuando quieras para tomar el control",
+  "game.agent.seek": "Buscando monedas",
+  "game.agent.flee": "Esquivando",
+  "game.agent.rest": "Descansando",
+  "game.agent.stuck": "Liberándose",
+  "game.agent.idle": "Inactivo"
 }

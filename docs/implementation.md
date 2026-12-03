@@ -76,8 +76,8 @@
 | 用户设置页 | ✅ 已实现（13 个 `settings.*` key 已补齐 13 语言） | `client/src/ui/SettingsPanel.tsx` |
 | 宠物养成（喂食/抚摸/饱食度） | ✅ 已实现 | `client/src/pet/PetBehavior.ts` |
 | 语音识别闭环（本地 VAD + 服务端 ASR） | ✅ 已实现 | `client/src/voice/*`（VAD/采集/编排）+ `server/src/routes/ai.rs` + `ai-service /ai/parse/voice` |
-| 客户端单元测试（vitest） | ✅ 已建立（30 文件 / 395 用例全通过） | `client/src/**/*.test.ts(x)` |
-| 多语言一致性校验 | ✅ 已建立（13 语言 × 215 key，missing=0 extra=0） | `client/scripts/check-i18n.mjs` |
+| 客户端单元测试（vitest） | ✅ 已建立（31 文件 / 412 用例全通过） | `client/src/**/*.test.ts(x)` |
+| 多语言一致性校验 | ✅ 已建立（13 语言 × 224 key，missing=0 extra=0） | `client/scripts/check-i18n.mjs` |
 | 本地小游戏宿主（L0） | ✅ 已实现（GameHost + 契约 + 相机 + 输入上下文隔离 + 沙盒） | `client/src/game/runtime/*` + `client/src/pet/PetScene.ts` |
 | 收集躲避玩法（L1） | ✅ 已实现（移动/收集/危险/生命/计时/结算/HUD/重开） | `client/src/game/runtime/CollectGame.ts` + `client/src/ui/GamePanel.tsx` |
 | 按住持续移动 | ✅ 已实现（keyup/blur 清理 + 逐逻辑步合成意图） | `client/src/input/InputManager.ts` + `client/src/game/runtime/GameInput.ts` |

@@ -6,6 +6,38 @@
 
 ## 记录列表
 
+## [L2 宠物自主游玩（PetAgent 效用决策）] · A 级 · 2026-12-03
+
+- 涉及模块：client（AI 决策 / 游戏宿主 / UI / i18n）
+- 涉及文件/接口：
+  - 新增 `client/src/game/ai/PetAgent.ts`、`PetAgent.test.ts`（17 例）
+  - 改 `PetScene.ts`（`enterGame(factory, mode)`、`setGameMode`、按模式合成意图、结算成长反哺、DEV 探针 `mode/agent/setMode`）、
+    `gameStore.ts`（`mode` / `agentMode` / `setMode`）、`GamePanel.tsx`（模式切换 + 决策形态）、
+    `ControlBar.tsx`、`App.tsx`、`styles.css`、13 个语言包（+9 key）、`locales.test.ts`
+- 自查单结果：9/9 通过，0 项未通过，0 项不适用
+  - [x] 编译通过（client `tsc --noEmit` 零输出；`npm run build` 成功）
+  - [x] 相关测试全部通过，新功能有测试覆盖（PetAgent 17 例，覆盖效用函数方向性/避险优先级/脱困/休息冷却/目标锁定/确定性/reset）
+  - [x] 主流程手动实测通过，有截图证据（自主全流程通关）
+  - [x] 异常输入不崩溃：无目标待机、生命耗尽停决策、非法 dt 安全降级、目标消失立即重选
+  - [x] 未引入新的安全风险（纯逻辑模块，无网络/无凭据/无存储写入；DEV 探针的 `setMode` 与既有探针同受 `import.meta.env.DEV` 门控）
+  - [x] 进度报告与实现记录已更新（`progress-report.md` / `implementation.md` / `user-manual.md` / `pet-game-prd.md`）
+  - [x] 客户端可见文案过三语检查（实际 13 语言 × 224 key，missing=0 extra=0）
+  - [x] 无新增未处理 TODO / 占位实现
+- 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.38s`
+- 测试：✅ client **31 files / 412 passed / 0 failed**（含新增 17 例）；i18n 13 语言 × 224 key 全一致
+- 实测证据（真实浏览器，`http://127.0.0.1:1420`，非单测）：
+  - 自主开局：点「宠物自己玩」→ `mode=auto`，agent `mode=seek / targetId=coin-7`，无需任何按键即自行移动
+  - 自主收币：12 次采样中 score **10 → 50 → 70 → 90**，9 枚金币收齐，status `won`
+  - 避险有效：连续采样观察到 `flee` 形态 **9 次**，通关时 lives 仍为 **3**（未被撞掉）
+  - 成长反哺：自主通关后 `petState.trust` **0 → 2**、`interactions` **0 → 1**（走 `gainTrust` → `onGrowth` → `petCollectionStore` 既有通路）
+  - 玩家接管：游戏中点「我来玩」→ `mode=player` / `agent=null`，分数 20 与局内状态**原样保留不重开**；随后按 D，宠物 x **2.07 → 3.78**
+  - 交还自主：调 `setMode('auto')` 后再次自主通关，score 90 / lives 3 / `lastEvent=clear`
+  - 退出还原：`active=false`、宠物 (0,0)、相机精确回到 (0, 0.74, 2.68) / FOV 36、`mode=player`
+  - 截图：`docs/evidence/2026-12-03-l2-autonomous-victory.png`
+- 文档同步：✅ `acceptance-log.md`、`progress-report.md`、`implementation.md`、`user-manual.md`、`pet-game-prd.md`（L2 状态 + 落地记录）
+- 结论：**通过**（A 级，2026-12-03）
+- 复核人（仅 S 级）：不适用（A 级）
+
 ## [L1 收集躲避玩法（宠物 × 本地小游戏）] · A 级 · 2026-12-03
 
 - 涉及模块：client（玩法 / 输入 / UI / i18n）

@@ -213,5 +213,14 @@
   "game.hintCollect": "Ramassez les pièces d'or, évitez les dangers rouges (tout ramasser pour gagner)",
   "game.result.won": "Niveau terminé !",
   "game.result.lost": "Partie perdue",
-  "game.restart": "Rejouer"
+  "game.restart": "Rejouer",
+  "game.mode.label": "Mode de jeu",
+  "game.mode.player": "Je joue",
+  "game.mode.auto": "Le pet joue",
+  "game.agent.hint": "Votre pet joue seul — passez en mode manuel pour reprendre la main",
+  "game.agent.seek": "Cherche des pièces",
+  "game.agent.flee": "Évite le danger",
+  "game.agent.rest": "Se repose",
+  "game.agent.stuck": "Se dégage",
+  "game.agent.idle": "Inactif"
 }
