@@ -26,7 +26,7 @@
   - [x] 客户端可见文案过三语检查（实际 13 语言 × 238 key，missing=0 extra=0）
   - [x] 无新增未处理 TODO / 占位实现
 - 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.50s`
-- 测试：✅ client **33 files / 447 passed / 0 failed**（含新增 35 例）；i18n 13 语言 × 238 key 全一致
+- 测试：✅ client **33 files / 447 passed / 0 failed**（含新增 35 例）；server **98 passed / 4 ignored**；Tauri **134 passed**；AI 服务 **38 passed**；两侧 clippy 零告警；推送后 CI run `47097046010` 全绿（client / server / ai-service / e2e 含 PG 真库）；i18n 13 语言 × 238 key 全一致
 - 实测证据（真实浏览器，`http://127.0.0.1:1420`，非单测）：
   - 关卡 UI：两个玩法 tab（🪙收集躲避 / ⭐接落物）、每玩法 2 关、编辑器 3 个参数字段
   - 编辑器校验：目标数填 99 → 显示「超出范围」且开始按钮禁用；改成 5 命/90 秒 → 「关卡有效，可以开始」
