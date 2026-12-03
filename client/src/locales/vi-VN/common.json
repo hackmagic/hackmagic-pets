@@ -205,5 +205,13 @@
   "game.exit": "Thoát trò chơi",
   "game.playing": "Đang chơi: {{name}}",
   "game.hintMove": "WASD / phím mũi tên để di chuyển, phím cách để tương tác",
-  "game.desc.sandbox": "Sandbox (trò chơi thử)"
+  "game.desc.sandbox": "Sandbox (trò chơi thử)",
+  "game.desc.collect": "Thu thập và né tránh",
+  "game.hud.score": "Điểm",
+  "game.hud.lives": "Mạng",
+  "game.hud.time": "Thời gian",
+  "game.hintCollect": "Nhặt xu vàng, né vật nguy hiểm màu đỏ (nhặt đủ để thắng)",
+  "game.result.won": "Hoàn thành!",
+  "game.result.lost": "Thua rồi",
+  "game.restart": "Chơi lại"
 }

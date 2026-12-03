@@ -1397,6 +1397,56 @@ body {
 .gp-hint {
   font-size: 11px;
   color: var(--muted);
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   line-height: 1.5;
+}
+
+.gp-hud {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 8px 0 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gp-stat {
+  background: rgba(106, 169, 255, 0.1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 7px;
+  white-space: nowrap;
+}
+
+.gp-stat b {
+  color: var(--text);
+  margin-left: 2px;
+}
+
+.gp-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--accent, #6aa9ff);
+  border-radius: 8px;
+  background: rgba(106, 169, 255, 0.1);
+  font-size: 13px;
+}
+
+.gp-restart {
+  width: 100%;
+  padding: 7px 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gp-restart:hover {
+  background: var(--hover, rgba(255, 255, 255, 0.05));
 }

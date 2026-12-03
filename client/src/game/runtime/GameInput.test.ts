@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isGameKey, isPauseKey, translateGameKey } from "./GameInput";
+import {
+  gameMoveIntent,
+  isGameKey,
+  isGameMoveKey,
+  isPauseKey,
+  translateGameKey,
+} from "./GameInput";
 
 describe("GameInput", () => {
   it("WASD 映射为移动意图", () => {
@@ -56,5 +62,27 @@ describe("GameInput", () => {
     expect(isGameKey("s")).toBe(true);
     // m 在桌宠是八音盒，游戏不占用 → 仍可透传给桌宠
     expect(isGameKey("m")).toBe(false);
+  });
+
+  it("只有移动键需要按住持续生效", () => {
+    expect(isGameMoveKey("d")).toBe(true);
+    expect(isGameMoveKey("ArrowUp")).toBe(true);
+    expect(isGameMoveKey(" ")).toBe(false);
+    expect(isGameMoveKey("m")).toBe(false);
+  });
+
+  it("按住集合合成移动意图，松开后返回 null", () => {
+    expect(gameMoveIntent([])).toBeNull();
+    expect(gameMoveIntent(["m"])).toBeNull();
+    expect(gameMoveIntent(["d"])).toEqual({ type: "move", dx: 1, dy: 0 });
+    expect(gameMoveIntent(["d", "ArrowUp"])).toEqual({
+      type: "move",
+      dx: 1 / Math.SQRT2,
+      dy: 1 / Math.SQRT2,
+    });
+  });
+
+  it("相反方向同时按下会互相抵消", () => {
+    expect(gameMoveIntent(["a", "d", "w", "s"])).toBeNull();
   });
 });

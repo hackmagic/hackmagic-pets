@@ -205,5 +205,13 @@
   "game.exit": "Spiel beenden",
   "game.playing": "Läuft: {{name}}",
   "game.hintMove": "WASD / Pfeiltasten zum Bewegen, Leertaste zum Interagieren",
-  "game.desc.sandbox": "Sandkasten (Testspiel)"
+  "game.desc.sandbox": "Sandkasten (Testspiel)",
+  "game.desc.collect": "Sammeln und Ausweichen",
+  "game.hud.score": "Punktestand",
+  "game.hud.lives": "Leben",
+  "game.hud.time": "Zeit",
+  "game.hintCollect": "Goldmünzen sammeln, rote Gefahren ausweichen (alle sammeln zum Sieg)",
+  "game.result.won": "Geschafft!",
+  "game.result.lost": "Spiel verloren",
+  "game.restart": "Nochmal"
 }

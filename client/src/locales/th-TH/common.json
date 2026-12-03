@@ -205,5 +205,13 @@
   "game.exit": "ออกจากเกม",
   "game.playing": "กำลังเล่น: {{name}}",
   "game.hintMove": "WASD / ลูกศรเพื่อเคลื่อนที่, เว้นวรรคเพื่อโต้ตอบ",
-  "game.desc.sandbox": "แซนด์บ็อกซ์ (เกมทดสอบ)"
+  "game.desc.sandbox": "แซนด์บ็อกซ์ (เกมทดสอบ)",
+  "game.desc.collect": "เก็บและหลบ",
+  "game.hud.score": "คะแนน",
+  "game.hud.lives": "ชีวิต",
+  "game.hud.time": "เวลา",
+  "game.hintCollect": "เก็บเหรียญทอง หลบอันตรายสีแดง (เก็บให้หมดเพื่อชนะ)",
+  "game.result.won": "ผ่านด่านแล้ว!",
+  "game.result.lost": "เกมโอเวอร์",
+  "game.restart": "เล่นอีกครั้ง"
 }

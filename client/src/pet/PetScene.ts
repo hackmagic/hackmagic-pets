@@ -41,7 +41,9 @@ import {
   type ShowcaseCameraState,
 } from "../game/runtime/GameCamera";
 import {
+  gameMoveIntent,
   isGameKey,
+  isGameMoveKey,
   isPauseKey,
   translateGameKey,
   type InputContext,
@@ -172,6 +174,8 @@ export class PetScene {
    * 同时响应会让操作手感完全错乱。
    */
   private inputContext: InputContext = "desktop";
+  /** 当前按住的游戏按键；每个逻辑步合成一次移动意图 */
+  private gameKeys = new Set<string>();
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -656,6 +660,31 @@ export class PetScene {
     );
 
     this.setupInput(el);
+    // DEV 探针：游戏逻辑跑在固定步长里，光看 UI 很难判断「按键是否真的
+    // 驱动了玩法」。这里只暴露只读快照，供真机验收脚本做客观断言。
+    if (import.meta.env.DEV && typeof window !== "undefined") {
+      (window as unknown as Record<string, unknown>).__gameDebug = {
+        active: () => this.inGame,
+        state: () => this.gameState,
+        pet: () => ({
+          x: this.runtime.root.position.x,
+          z: this.runtime.root.position.z,
+        }),
+        camera: () => ({
+          x: this.camera.position.x,
+          y: this.camera.position.y,
+          z: this.camera.position.z,
+          fov: this.camera.fov,
+        }),
+        targets: () => {
+          try {
+            return this.gameHost?.currentController?.snapshot().targets ?? [];
+          } catch {
+            return [];
+          }
+        },
+      };
+    }
     this.markInteract();
     this.frame(performance.now());
 
@@ -704,6 +733,7 @@ export class PetScene {
    */
   enterGame(factory: GameFactory): void {
     this.exitGame();
+    this.gameKeys.clear();
 
     this.gameHost = new GameHost({
       scene: this.scene,
@@ -731,7 +761,12 @@ export class PetScene {
       return;
     }
 
-    this.gameCamera.configure({ mode: "follow", world: controller.world });
+    this.gameCamera.configure({
+      mode: controller.camera?.mode ?? "follow",
+      world: controller.world,
+      followOffset: controller.camera?.followOffset,
+      lookAtY: controller.camera?.lookAtY,
+    });
     this.gameCamera.setTarget(this.runtime.root.position.x, this.runtime.root.position.y);
     this.gameCamera.snapToTarget();
 
@@ -744,6 +779,7 @@ export class PetScene {
       lives: 0,
       level: 1,
       status: "playing",
+      timeLeft: 0,
     });
     this.actionLog.log("game", "user", `进入游戏：${controller.title}`);
   }
@@ -767,6 +803,7 @@ export class PetScene {
     this.showcaseCamera = null;
 
     this.inputContext = "desktop";
+    this.gameKeys.clear();
     useGameStore.getState().clearGameState();
     // 宠物位置复位：游戏里它被玩法驱动到了世界坐标，
     // 不复位的话退出后会站在离展示位很远的地方（表现为「宠物不见了」）。
@@ -789,6 +826,7 @@ export class PetScene {
       lives: state.lives,
       level: state.level,
       status: state.status,
+      timeLeft: state.timeLeft,
     });
   }
 
@@ -950,8 +988,15 @@ export class PetScene {
   /** 输入系统接入 */
   private setupInput(el: HTMLElement): void {    this.input = new InputManager(el);
     this.input.on((evt) => {
-      // 任何输入都算交互：抬到 60fps 档，避免用户点上去时画面还在 15fps 爬
-      this.markInteract();
+      // keyup 只用于维护按住状态，不该触发桌宠命令，也不算「交互」升帧
+      const released = "released" in evt && evt.released === true;
+      if (!released) this.markInteract();
+      if (released) {
+        if (this.inputContext === "game" && "key" in evt && typeof evt.key === "string") {
+          this.gameKeys.delete(evt.key.toLowerCase());
+        }
+        return;
+      }
 
       // ── 游戏上下文：按键优先喂给玩法 ──────────────────────────
       //
@@ -963,6 +1008,12 @@ export class PetScene {
         const key = evt.key;
         if (isPauseKey(key)) {
           this.exitGame();
+          return;
+        }
+        if (isGameMoveKey(key)) {
+          // 按住持续移动：只记录按键状态，实际意图在逻辑步进里合成。
+          // 忽略 e.repeat——自动重复频率因系统而异，不能当游戏时钟用。
+          this.gameKeys.add(key.toLowerCase());
           return;
         }
         if (isGameKey(key)) {
@@ -1299,6 +1350,11 @@ export class PetScene {
     // 顺序有意为之：先推进玩法（更新世界），再让相机跟随新的位置，
     // 否则相机会慢一帧。
     if (this.gameHost?.active) {
+      // 按住持续移动：每个固定步长重新合成一次意图。
+      // 没有按键时发 idle，让玩法停下——否则 keyup 事件与逻辑步之间
+      // 的时间差会让宠物多滑一小段。
+      const moveIntent = gameMoveIntent(this.gameKeys);
+      this.gameHost.applyIntent(moveIntent ?? { type: "idle" });
       this.gameHost.update(dt);
       // 把宠物移到玩法报告的世界坐标上
       this.syncPetToGame();
@@ -1440,6 +1496,13 @@ export class PetScene {
         // 而不只是「名字在列表里」。只暴露这一个方法，不是整个 runtime。
         playAction: (id: string) => this.runtime.playAction(id),
         isPlaying: () => this.runtime.isPlaying,
+        // 当前 clip 名：验收时用来证明「同一个 d 键在桌宠/游戏里走了不同消费者」
+        currentClip: () => {
+          const gltf = this.runtime as unknown as {
+            currentAction?: { getClip?: () => { name: string } };
+          };
+          return gltf.currentAction?.getClip?.()?.name ?? null;
+        },
       };
     }
   }

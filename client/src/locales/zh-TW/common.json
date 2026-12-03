@@ -205,5 +205,13 @@
   "game.exit": "退出遊戲",
   "game.playing": "正在玩：{{name}}",
   "game.hintMove": "WASD / 方向鍵移動，空格互動",
-  "game.desc.sandbox": "沙盒（測試玩法）"
+  "game.desc.sandbox": "沙盒（測試玩法）",
+  "game.desc.collect": "收集躲避",
+  "game.hud.score": "分數",
+  "game.hud.lives": "生命",
+  "game.hud.time": "時間",
+  "game.hintCollect": "收集金色硬幣，避開紅色危險物（收齊獲勝）",
+  "game.result.won": "通關啦！",
+  "game.result.lost": "這局失敗了",
+  "game.restart": "再來一局"
 }

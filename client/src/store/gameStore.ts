@@ -23,6 +23,8 @@ interface GameStoreState {
   lives: number;
   /** 当前关卡 */
   level: number;
+  /** 剩余时间（秒）；-1 表示无限制 */
+  timeLeft: number;
   /** 玩法状态 */
   status: "playing" | "won" | "lost" | "paused";
   /** actions */
@@ -37,6 +39,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
   score: 0,
   lives: 0,
   level: 1,
+  timeLeft: 0,
   status: "playing",
   setGameState: (s) => set(s),
   clearGameState: () =>
@@ -46,6 +49,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
       score: 0,
       lives: 0,
       level: 1,
+      timeLeft: 0,
       status: "playing",
     }),
 }));

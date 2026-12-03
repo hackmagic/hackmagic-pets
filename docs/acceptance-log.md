@@ -5,6 +5,41 @@
 <!-- 模板：从 acceptance.md 第 5 节复制，逐条填写后提交 -->
 
 ## 记录列表
+
+## [L1 收集躲避玩法（宠物 × 本地小游戏）] · A 级 · 2026-12-03
+
+- 涉及模块：client（玩法 / 输入 / UI / i18n）
+- 涉及文件/接口：
+  - 新增 `client/src/game/runtime/CollectGame.ts`、`CollectGame.test.ts`（12 例）
+  - 改 `GameTypes.ts`（`GameController.camera` 可选机位提示）、`GameInput.ts`（`gameMoveIntent` / `isGameMoveKey`）、
+    `InputTypes.ts` + `InputManager.ts`（keyup / blur 补发释放）、`PetScene.ts`（逐逻辑步合成按住意图、玩法机位、HUD 推送、DEV 只读探针）、
+    `gameStore.ts`（`timeLeft`）、`GamePanel.tsx`（HUD / 结算 / 重开）、`styles.css`、13 个语言包（+8 key）、`locales.test.ts`
+- 自查单结果：9/9 通过，0 项未通过；1 项不适用（接口变更：`api-reference.md` 只记录 HTTP API，本次仅客户端内部 TS 契约变更，已同步到 `GameTypes.ts` 注释与 `pet-game-prd.md`）
+  - [x] 编译通过（client `tsc --noEmit` 零输出；`npm run build` 成功）
+  - [x] 相关测试全部通过，新功能有测试覆盖（CollectGame 12 例 + GameInput 3 例）
+  - [x] 主流程手动实测通过，有截图证据
+  - [x] 异常输入不崩溃：未绑定键 `k` 无副作用；窗口失焦不卡键；超时/生命耗尽均正常结算
+  - [x] 未引入新的安全风险（无网络请求、无凭据读写、无新存储；DEV 探针只读且在 `import.meta.env.DEV` 下）
+  - [x] 进度报告与实现记录已更新（`progress-report.md` / `implementation.md` / `user-manual.md` / `pet-game-prd.md`）
+  - [x] 客户端可见文案过三语检查（实际 13 语言 × 215 key，missing=0 extra=0）
+  - [x] 无新增未处理 TODO / 占位实现（L2/L3 范围项已在 PRD 中标注为后续阶段）
+- 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.66s`；server `cargo check --all-targets` 通过
+- 测试：✅ client **30 files / 395 passed / 0 failed**（含新增 15 例）；server **98 passed / 4 ignored**；Tauri **134 passed**；AI 服务 **38 passed**；两侧 clippy 零告警
+- 实测证据（真实浏览器，`http://127.0.0.1:1420`，非单测）：
+  - 按住 `D` 0.7 秒：宠物 x **0 → 2.24**，松开后 0.5 秒坐标不变；斜向移动归一化由单测覆盖
+  - 移动碰金币：score **0 → 10**，`lastEvent=pickup`，金币目标数 9 → 8
+  - 碰巡逻危险物：lives **3 → 2**，`lastEvent=hit`，宠物复位起点 (0, 3.1)
+  - 超时：status **lost**、`lastEvent=fail`，面板显示「这局失败了」+「再来一局」
+  - 重开：score 0 / lives 3 / time 60 / targets 12 完整重置
+  - 胜利：自动收齐 9 金币 → score **90**、status **won**、`lastEvent=clear`，面板显示「通关啦！」
+  - 输入隔离：桌宠模式按 `D` → clip `idle → dance`；游戏模式按 `D` → clip 保持 `idle`、x 0 → 1.6；Esc 退出后再次按 `D` → clip 变 `dance`
+  - 退出还原：`active=false`、state=null、宠物 (0,0)、相机精确回到 (0, 0.74, 2.68) / FOV 36
+  - 异常路径：游戏内按未绑定键 `k` 无位移无状态变化；按住 `D` 后触发 `blur`，宠物立即停住
+  - 截图：`docs/evidence/2026-12-03-l1-collect-gameplay.png`、`docs/evidence/2026-12-03-l1-collect-victory.png`
+- 文档同步：✅ `acceptance-log.md`、`progress-report.md`、`implementation.md`、`user-manual.md`、`pet-game-prd.md`（L1 状态 + 落地记录）
+- 结论：**通过**（A 级，2026-12-03）
+- 复核人（仅 S 级）：不适用（A 级）
+
 ## [鲸鱼娘 glTF 资产接入（Blender 绑骨 + 材质修复）] · A 级 · 2026-11-30
 
 > **补充：动作库扩展（同日追加）**

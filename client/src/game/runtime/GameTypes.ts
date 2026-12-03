@@ -130,6 +130,18 @@ export interface GameController {
   readonly title: string;
   /** 世界尺寸（逻辑坐标），宿主据此设置相机与边界 */
   readonly world: { width: number; height: number };
+  /**
+   * 玩法偏好的游戏机位（可选，L1 引入）。
+   *
+   * 桌宠展示机位离角色很近（FOV 36 / 距离 2.68），只够看角色，
+   * 看不收集躲避的场地。玩法可以声明一个更高的跟随机位；
+   * 不声明时宿主沿用 L0 的默认跟随偏移。
+   */
+  readonly camera?: {
+    mode?: "follow" | "fixed" | "overview";
+    followOffset?: { x: number; y: number; z: number };
+    lookAtY?: number;
+  };
   /** 初始化：玩法创建自己的场景对象 */
   init(ctx: GameContext): void;
   /** 每个逻辑步推进（固定步长，与渲染解耦） */

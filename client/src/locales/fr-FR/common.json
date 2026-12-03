@@ -205,5 +205,13 @@
   "game.exit": "Quitter la partie",
   "game.playing": "En cours : {{name}}",
   "game.hintMove": "WASD / flèches pour bouger, espace pour interagir",
-  "game.desc.sandbox": "Bac à sable (jeu de test)"
+  "game.desc.sandbox": "Bac à sable (jeu de test)",
+  "game.desc.collect": "Collecte et esquive",
+  "game.hud.score": "Score",
+  "game.hud.lives": "Vies",
+  "game.hud.time": "Temps",
+  "game.hintCollect": "Ramassez les pièces d'or, évitez les dangers rouges (tout ramasser pour gagner)",
+  "game.result.won": "Niveau terminé !",
+  "game.result.lost": "Partie perdue",
+  "game.restart": "Rejouer"
 }

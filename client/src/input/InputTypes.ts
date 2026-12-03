@@ -24,6 +24,8 @@ export interface KeyEventData {
   shift: boolean;
   meta: boolean;
   repeated: boolean;
+  /** true 表示这是 keyup（游戏模式用它维护「按住持续移动」的按键集合） */
+  released?: boolean;
 }
 
 /** 语音事件（本地初筛后） */

@@ -205,5 +205,13 @@
   "game.exit": "Выйти из игры",
   "game.playing": "Идёт: {{name}}",
   "game.hintMove": "WASD / стрелки — движение, пробел — взаимодействие",
-  "game.desc.sandbox": "Песочница (тестовая игра)"
+  "game.desc.sandbox": "Песочница (тестовая игра)",
+  "game.desc.collect": "Сбор и уворачивание",
+  "game.hud.score": "Очки",
+  "game.hud.lives": "Жизни",
+  "game.hud.time": "Время",
+  "game.hintCollect": "Собирайте золотые монеты, избегайте красных опасностей (соберите все для победы)",
+  "game.result.won": "Уровень пройден!",
+  "game.result.lost": "Поражение",
+  "game.restart": "Ещё раз"
 }

@@ -205,5 +205,13 @@
   "game.exit": "Exit Game",
   "game.playing": "Playing: {{name}}",
   "game.hintMove": "WASD / arrows to move, space to interact",
-  "game.desc.sandbox": "Sandbox (test game)"
+  "game.desc.sandbox": "Sandbox (test game)",
+  "game.desc.collect": "Collect & Dodge",
+  "game.hud.score": "Score",
+  "game.hud.lives": "Lives",
+  "game.hud.time": "Time",
+  "game.hintCollect": "Grab gold coins, dodge red hazards (collect all to win)",
+  "game.result.won": "You cleared it!",
+  "game.result.lost": "Game over",
+  "game.restart": "Play again"
 }

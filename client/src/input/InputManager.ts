@@ -116,10 +116,17 @@ export class InputManager {
       return node.isContentEditable;
     };
 
+    /**
+     * 按下的键集合。仅用于窗口失焦时补发 keyup——否则「按住 D 切走窗口」
+     * 会让游戏里的宠物一直往右跑，回来还在动。
+     */
+    const pressedKeys = new Set<string>();
+
     const onKey = (e: KeyboardEvent) => {
       if (isEditing(e.target) || isEditing(document.activeElement)) return;
       // 带修饰键的组合交给宿主应用，避免抢 Cmd/Ctrl 快捷键
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      pressedKeys.add(e.key.toLowerCase());
       this.emit({
         source: "keyboard",
         key: e.key,
@@ -131,16 +138,51 @@ export class InputManager {
       });
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isEditing(e.target) || isEditing(document.activeElement)) return;
+      pressedKeys.delete(e.key.toLowerCase());
+      this.emit({
+        source: "keyboard",
+        key: e.key,
+        ctrl: e.ctrlKey,
+        alt: e.altKey,
+        shift: e.shiftKey,
+        meta: e.metaKey,
+        repeated: false,
+        released: true,
+      });
+    };
+
+    const onBlur = () => {
+      for (const key of pressedKeys) {
+        this.emit({
+          source: "keyboard",
+          key,
+          ctrl: false,
+          alt: false,
+          shift: false,
+          meta: false,
+          repeated: false,
+          released: true,
+        });
+      }
+      pressedKeys.clear();
+    };
+
     el.addEventListener("pointerdown", onDown);
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
 
     this.disposers.push(() => {
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
     });
   }
 

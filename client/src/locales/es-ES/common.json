@@ -205,5 +205,13 @@
   "game.exit": "Salir del juego",
   "game.playing": "Jugando: {{name}}",
   "game.hintMove": "WASD / flechas para moverte, espacio para interactuar",
-  "game.desc.sandbox": "Sandbox (juego de prueba)"
+  "game.desc.sandbox": "Sandbox (juego de prueba)",
+  "game.desc.collect": "Recoger y esquivar",
+  "game.hud.score": "Puntuación",
+  "game.hud.lives": "Vidas",
+  "game.hud.time": "Tiempo",
+  "game.hintCollect": "Recoge monedas de oro, esquiva peligros rojos (recoge todas para ganar)",
+  "game.result.won": "¡Nivel superado!",
+  "game.result.lost": "Partida perdida",
+  "game.restart": "Jugar de nuevo"
 }

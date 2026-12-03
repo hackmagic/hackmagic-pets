@@ -1,15 +1,22 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CollectGame } from "../game/runtime/CollectGame";
 import { SandboxGame } from "../game/runtime/SandboxGame";
 import type { GameFactory } from "../game/runtime/GameTypes";
+import { useGameStore } from "../store/gameStore";
 
 /**
  * 可选玩法列表。
  *
- * 现在只有沙盒（L0 骨架的验证载体）；L1 的「收集躲避」会加进来。
- * 用工厂而非实例，保证每次进入都是干净状态。
+ * L1 起默认玩法是「收集躲避」——它是第一个有胜负条件的真实玩法；
+ * 沙盒保留为宿主冒烟测试载体。用工厂而非实例，保证每次进入都是干净状态。
  */
 const GAMES: { id: string; factory: GameFactory; descKey: string }[] = [
+  {
+    id: "collect",
+    factory: () => new CollectGame(),
+    descKey: "game.desc.collect",
+  },
   {
     id: "sandbox",
     factory: () => new SandboxGame(),
@@ -28,11 +35,16 @@ interface GamePanelProps {
   onExit: () => void;
 }
 
+/** 时间显示：-1 是宿主的「无限制」哨兵值 */
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "∞";
+  return String(Math.ceil(seconds));
+}
+
 /**
- * 游戏面板：选择玩法并进入/退出。
+ * 游戏面板：选择玩法、查看 HUD、进入/重开/退出。
  *
- * L0 阶段只有一个沙盒玩法，但面板结构已经按「多玩法」设计——
- * 加新玩法只需往 `GAMES` 里加一条，不用改 UI 结构。
+ * 结构按「多玩法」设计——加新玩法只需往 `GAMES` 里加一条。
  */
 export function GamePanel({
   inGame,
@@ -43,6 +55,7 @@ export function GamePanel({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(GAMES[0].id);
+  const { score, lives, timeLeft, status } = useGameStore();
 
   // 游戏中自动打开面板，用户能看到当前状态与退出入口
   useEffect(() => {
@@ -73,7 +86,34 @@ export function GamePanel({
           <p className="gp-playing-text">
             {t("game.playing", { name: current ? t(current.descKey) : currentGameId ?? "" })}
           </p>
+          <div className="gp-hud">
+            <span className="gp-stat">
+              {t("game.hud.score")} <b>{score}</b>
+            </span>
+            <span className="gp-stat">
+              {t("game.hud.lives")} <b>{lives}</b>
+            </span>
+            <span className="gp-stat">
+              {t("game.hud.time")} <b>{formatTime(timeLeft)}</b>
+            </span>
+          </div>
           <p className="gp-hint">{t("game.hintMove")}</p>
+          {currentGameId === "collect" && <p className="gp-hint">{t("game.hintCollect")}</p>}
+          {(status === "won" || status === "lost") && (
+            <div className="gp-result" role="status">
+              <strong>
+                {status === "won" ? t("game.result.won") : t("game.result.lost")}
+              </strong>
+              <button
+                className="gp-restart"
+                onClick={() => {
+                  if (current) onEnter(current.factory, current.id);
+                }}
+              >
+                {t("game.restart")}
+              </button>
+            </div>
+          )}
           <button className="gp-exit" onClick={onExit}>
             {t("game.exit")}
           </button>

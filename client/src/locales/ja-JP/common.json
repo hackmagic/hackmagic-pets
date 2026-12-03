@@ -205,5 +205,13 @@
   "game.exit": "ゲーム終了",
   "game.playing": "プレイ中：{{name}}",
   "game.hintMove": "WASD / 矢印キーで移動、スペースで操作",
-  "game.desc.sandbox": "サンドボックス（テスト用）"
+  "game.desc.sandbox": "サンドボックス（テスト用）",
+  "game.desc.collect": "集めて回避",
+  "game.hud.score": "スコア",
+  "game.hud.lives": "ライフ",
+  "game.hud.time": "時間",
+  "game.hintCollect": "金色のコインを集め、赤い障害物を避けよう（全部集めると勝ち）",
+  "game.result.won": "クリア！",
+  "game.result.lost": "ゲームオーバー",
+  "game.restart": "もう一度"
 }

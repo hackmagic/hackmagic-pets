@@ -205,5 +205,13 @@
   "game.exit": "Keluar Game",
   "game.playing": "Bermain: {{name}}",
   "game.hintMove": "WASD / panah untuk bergerak, spasi untuk berinteraksi",
-  "game.desc.sandbox": "Sandbox (game uji)"
+  "game.desc.sandbox": "Sandbox (game uji)",
+  "game.desc.collect": "Kumpulkan & Hindari",
+  "game.hud.score": "Skor",
+  "game.hud.lives": "Nyawa",
+  "game.hud.time": "Waktu",
+  "game.hintCollect": "Ambil koin emas, hindari bahaya merah (kumpulkan semua untuk menang)",
+  "game.result.won": "Berhasil!",
+  "game.result.lost": "Game over",
+  "game.restart": "Main lagi"
 }

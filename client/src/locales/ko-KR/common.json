@@ -205,5 +205,13 @@
   "game.exit": "게임 종료",
   "game.playing": "플레이 중: {{name}}",
   "game.hintMove": "WASD / 방향키로 이동, 스페이스로 상호작용",
-  "game.desc.sandbox": "샌드박스 (테스트 게임)"
+  "game.desc.sandbox": "샌드박스 (테스트 게임)",
+  "game.desc.collect": "수집과 회피",
+  "game.hud.score": "점수",
+  "game.hud.lives": "목숨",
+  "game.hud.time": "시간",
+  "game.hintCollect": "금색 동전을 모으고 빨간 장애물을 피하세요 (모두 모으면 승리)",
+  "game.result.won": "클리어!",
+  "game.result.lost": "게임 오버",
+  "game.restart": "다시 하기"
 }

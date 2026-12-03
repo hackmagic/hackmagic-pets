@@ -205,5 +205,13 @@
   "game.exit": "Sair do jogo",
   "game.playing": "Jogando: {{name}}",
   "game.hintMove": "WASD / setas para mover, espaço para interagir",
-  "game.desc.sandbox": "Sandbox (jogo de teste)"
+  "game.desc.sandbox": "Sandbox (jogo de teste)",
+  "game.desc.collect": "Coleta e desvio",
+  "game.hud.score": "Pontuação",
+  "game.hud.lives": "Vidas",
+  "game.hud.time": "Tempo",
+  "game.hintCollect": "Pegue moedas douradas, desvie dos perigos vermelhos (pegue todas para vencer)",
+  "game.result.won": "Fase concluída!",
+  "game.result.lost": "Fim de jogo",
+  "game.restart": "Jogar de novo"
 }
