@@ -1,39 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CollectGame } from "../game/runtime/CollectGame";
-import { SandboxGame } from "../game/runtime/SandboxGame";
 import type { GameFactory } from "../game/runtime/GameTypes";
+import { BUILTIN_LEVELS, findLevel } from "../game/levels/presets";
+import { factoryFromLevel, LEVEL_GAME_META } from "../game/levels/factory";
+import type { LevelConfig, LevelGameId } from "../game/levels/types";
+import { validateLevel } from "../game/levels/validate";
 import { useGameStore, type GameMode } from "../store/gameStore";
 
-/**
- * 可选玩法列表。
- *
- * L1 起默认玩法是「收集躲避」——它是第一个有胜负条件的真实玩法；
- * 沙盒保留为宿主冒烟测试载体。用工厂而非实例，保证每次进入都是干净状态。
- */
-const GAMES: { id: string; factory: GameFactory; descKey: string }[] = [
-  {
-    id: "collect",
-    factory: () => new CollectGame(),
-    descKey: "game.desc.collect",
-  },
-  {
-    id: "sandbox",
-    factory: () => new SandboxGame(),
-    descKey: "game.desc.sandbox",
-  },
-];
-
 interface GamePanelProps {
-  /** 是否在游戏中 */
   inGame: boolean;
-  /** 当前游戏 id */
   currentGameId: string | null;
-  /** 进入游戏 */
   onEnter: (factory: GameFactory, gameId: string, mode: GameMode) => void;
-  /** 退出游戏 */
   onExit: () => void;
-  /** 切换玩家/自主模式（游戏中也可随时接管） */
   onSetMode: (mode: GameMode) => void;
 }
 
@@ -44,9 +22,29 @@ function formatTime(seconds: number): string {
 }
 
 /**
- * 游戏面板：选择玩法、查看 HUD、进入/重开/退出。
+ * 把关卡复制一份并覆盖编辑项。
+ * 只改白名单字段，避免出现校验器拒绝的未知 key。
+ */
+function editLevel(base: LevelConfig, patch: { lives?: number; timeLimit?: number; count?: number }): LevelConfig {
+  return {
+    ...base,
+    spawn: { ...base.spawn, ...(patch.lives !== undefined ? { lives: patch.lives } : {}) },
+    rules: {
+      ...base.rules,
+      ...(patch.timeLimit !== undefined ? { timeLimit: patch.timeLimit } : {}),
+      winCondition: {
+        ...base.rules.winCondition,
+        ...(patch.count !== undefined ? { count: patch.count } : {}),
+      },
+    },
+  };
+}
+
+/**
+ * 游戏面板：选玩法与关卡、编辑关卡参数、查看 HUD、进入/重开/退出。
  *
- * 结构按「多玩法」设计——加新玩法只需往 `GAMES` 里加一条。
+ * L3 起玩法列表由内置关卡派生——新增关卡/玩法只需往 presets 加数据，
+ * UI 与宿主都不用改。
  */
 export function GamePanel({
   inGame,
@@ -57,15 +55,36 @@ export function GamePanel({
 }: GamePanelProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState(GAMES[0].id);
+  const [game, setGame] = useState<LevelGameId>("collect");
+  const [levelId, setLevelId] = useState(BUILTIN_LEVELS[0].id);
+  const [draft, setDraft] = useState<LevelConfig>(BUILTIN_LEVELS[0]);
+  const [editing, setEditing] = useState(false);
   const { score, lives, timeLeft, status, mode, agentMode } = useGameStore();
 
-  // 游戏中自动打开面板，用户能看到当前状态与退出入口
+  const gameLevels = useMemo(() => BUILTIN_LEVELS.filter((l) => l.game === game), [game]);
+  const validation = useMemo(() => validateLevel(draft), [draft]);
+
+  // 切换玩法时自动选中该玩法的第一关
+  useEffect(() => {
+    const first = BUILTIN_LEVELS.find((l) => l.game === game);
+    if (first && !first.id.includes(levelId)) {
+      setLevelId(first.id);
+      setDraft(first);
+    }
+  }, [game]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (inGame) setOpen(true);
   }, [inGame]);
 
-  const current = GAMES.find((g) => g.id === currentGameId);
+  // 游戏中显示玩法名（gameId 是 "collect"/"catch"；关卡 id 是 "collect-01"）
+  const currentMeta = currentGameId && currentGameId in LEVEL_GAME_META
+    ? LEVEL_GAME_META[currentGameId as LevelGameId]
+    : null;
+  const start = () => {
+    if (!validation.ok || !validation.level) return;
+    onEnter(factoryFromLevel(validation.level), validation.level.game, mode);
+  };
 
   if (!open) {
     return (
@@ -87,7 +106,9 @@ export function GamePanel({
       {inGame ? (
         <div className="gp-playing">
           <p className="gp-playing-text">
-            {t("game.playing", { name: current ? t(current.descKey) : currentGameId ?? "" })}
+            {t("game.playing", {
+              name: currentMeta ? t(currentMeta.descKey) : currentGameId ?? "",
+            })}
           </p>
           <div className="gp-hud">
             <span className="gp-stat">
@@ -101,16 +122,10 @@ export function GamePanel({
             </span>
           </div>
           <div className="gp-mode-switch" role="group" aria-label={t("game.mode.label")}>
-            <button
-              className={`gp-mode ${mode === "player" ? "active" : ""}`}
-              onClick={() => onSetMode("player")}
-            >
+            <button className={`gp-mode ${mode === "player" ? "active" : ""}`} onClick={() => onSetMode("player")}>
               {t("game.mode.player")}
             </button>
-            <button
-              className={`gp-mode ${mode === "auto" ? "active" : ""}`}
-              onClick={() => onSetMode("auto")}
-            >
+            <button className={`gp-mode ${mode === "auto" ? "active" : ""}`} onClick={() => onSetMode("auto")}>
               {t("game.mode.auto")}
             </button>
           </div>
@@ -122,17 +137,13 @@ export function GamePanel({
           )}
           {mode === "player" && <p className="gp-hint">{t("game.hintMove")}</p>}
           {currentGameId === "collect" && <p className="gp-hint">{t("game.hintCollect")}</p>}
+          {currentGameId === "catch" && <p className="gp-hint">{t("game.hintCatch")}</p>}
           {(status === "won" || status === "lost") && (
             <div className="gp-result" role="status">
               <strong>
                 {status === "won" ? t("game.result.won") : t("game.result.lost")}
               </strong>
-              <button
-                className="gp-restart"
-                onClick={() => {
-                  if (current) onEnter(current.factory, current.id, mode);
-                }}
-              >
+              <button className="gp-restart" onClick={start}>
                 {t("game.restart")}
               </button>
             </div>
@@ -143,41 +154,93 @@ export function GamePanel({
         </div>
       ) : (
         <>
-          <div className="gp-list">
-            {GAMES.map((g) => (
-              <button
-                key={g.id}
-                className={`gp-item ${selected === g.id ? "active" : ""}`}
-                onClick={() => setSelected(g.id)}
-              >
-                <span className="gp-item-name">{t(g.descKey)}</span>
+          {/* 玩法 tabs */}
+          <div className="gp-mode-switch" role="group" aria-label={t("game.mode.label")}>
+            {(Object.keys(LEVEL_GAME_META) as LevelGameId[]).map((g) => (
+              <button key={g} className={`gp-mode ${game === g ? "active" : ""}`} onClick={() => setGame(g)}>
+                {LEVEL_GAME_META[g].icon} {t(LEVEL_GAME_META[g].descKey)}
               </button>
             ))}
           </div>
+
+          {/* 关卡列表 */}
+          <div className="gp-list gp-levels">
+            {gameLevels.map((l) => (
+              <button
+                key={l.id}
+                className={`gp-item ${levelId === l.id ? "active" : ""}`}
+                onClick={() => {
+                  setLevelId(l.id);
+                  setDraft(l);
+                  setEditing(false);
+                }}
+              >
+                <span className="gp-item-name">{t(`game.level.${l.id}`)}</span>
+                <span className="gp-item-meta">Lv.{l.difficulty}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* 关卡编辑器（L3） */}
+          <button className="gp-edit-toggle" onClick={() => setEditing((v) => !v)}>
+            {editing ? t("game.edit.close") : t("game.edit.open")}
+          </button>
+          {editing && (
+            <div className="gp-editor">
+              <label className="gp-field">
+                {t("game.edit.lives")}
+                <input
+                  type="number"
+                  min={1}
+                  max={9}
+                  value={draft.spawn.lives ?? 3}
+                  onChange={(e) => setDraft((d) => editLevel(d, { lives: Number(e.target.value) }))}
+                />
+              </label>
+              <label className="gp-field">
+                {t("game.edit.time")}
+                <input
+                  type="number"
+                  min={10}
+                  max={600}
+                  step={5}
+                  value={draft.rules.timeLimit}
+                  onChange={(e) => setDraft((d) => editLevel(d, { timeLimit: Number(e.target.value) }))}
+                />
+              </label>
+              <label className="gp-field">
+                {t("game.edit.count")}
+                <input
+                  type="number"
+                  min={1}
+                  max={40}
+                  value={draft.rules.winCondition.count ?? 0}
+                  onChange={(e) => setDraft((d) => editLevel(d, { count: Number(e.target.value) }))}
+                />
+              </label>
+              <p className={`gp-valid ${validation.ok ? "ok" : "bad"}`} role="status">
+                {validation.ok ? t("game.edit.valid") : validation.violations[0]}
+              </p>
+              <button className="gp-reset-level" onClick={() => {
+                const base = findLevel(levelId);
+                if (base) setDraft(base);
+              }}>
+                {t("game.edit.reset")}
+              </button>
+            </div>
+          )}
+
+          {/* 玩家/自主模式 */}
           <div className="gp-mode-switch" role="group" aria-label={t("game.mode.label")}>
-            <button
-              className={`gp-mode ${mode === "player" ? "active" : ""}`}
-              onClick={() => onSetMode("player")}
-            >
+            <button className={`gp-mode ${mode === "player" ? "active" : ""}`} onClick={() => onSetMode("player")}>
               {t("game.mode.player")}
             </button>
-            <button
-              className={`gp-mode ${mode === "auto" ? "active" : ""}`}
-              onClick={() => onSetMode("auto")}
-            >
+            <button className={`gp-mode ${mode === "auto" ? "active" : ""}`} onClick={() => onSetMode("auto")}>
               {t("game.mode.auto")}
             </button>
           </div>
-          <p className="gp-hint">
-            {mode === "auto" ? t("game.agent.hint") : t("game.hintMove")}
-          </p>
-          <button
-            className="gp-start"
-            onClick={() => {
-              const g = GAMES.find((x) => x.id === selected);
-              if (g) onEnter(g.factory, g.id, mode);
-            }}
-          >
+          <p className="gp-hint">{mode === "auto" ? t("game.agent.hint") : t("game.hintMove")}</p>
+          <button className="gp-start" onClick={start} disabled={!validation.ok}>
             {t("game.start")}
           </button>
         </>

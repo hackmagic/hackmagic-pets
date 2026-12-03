@@ -222,5 +222,19 @@
   "game.agent.flee": "Menghindar",
   "game.agent.rest": "Istirahat",
   "game.agent.stuck": "Keluar dari jebakan",
-  "game.agent.idle": "Diam"
+  "game.agent.idle": "Diam",
+  "game.desc.catch": "Menangkap",
+  "game.hintCatch": "Tangkap bintang emas, hindari bom merah; bintang yang terlewat mengurangi nyawa",
+  "game.level.collect-01": "Langkah Pertama",
+  "game.level.collect-02": "Terobosan Padat",
+  "game.level.catch-01": "Tangkap Bintang",
+  "game.level.catch-02": "Hati-hati Bom",
+  "game.edit.open": "Edit level",
+  "game.edit.close": "Tutup editor",
+  "game.edit.lives": "Nyawa",
+  "game.edit.time": "Waktu (detik)",
+  "game.edit.count": "Target",
+  "game.edit.valid": "Level valid — siap dimainkan",
+  "game.edit.reset": "Kembalikan ke awal",
+  "game.agent.patrol": "Cari tempat aman"
 }

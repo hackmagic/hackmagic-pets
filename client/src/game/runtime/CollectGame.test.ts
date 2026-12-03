@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { CollectGame, type CollectOptions } from "./CollectGame";
 import type { GameEvent } from "./GameTypes";
+import { findLevel } from "../levels/presets";
 
 /** 构造一个不依赖 WebGL 的确定性玩法实例 */
 function setup(opts: CollectOptions = {}) {
@@ -185,5 +186,40 @@ describe("CollectGame · L1 收集躲避", () => {
 
     expect(game.snapshot().pet).toEqual(before.pet);
     expect(game.snapshot().score).toBe(before.score);
+  });
+});
+
+describe("CollectGame · L3 关卡数据驱动", () => {
+  it("关卡 layout 决定金币与危险物数量、world 决定场地尺寸", () => {
+    const config = findLevel("collect-02")!;
+    const game = new CollectGame({ level: config });
+    game.init({
+      scene: new THREE.Scene(),
+      camera: new THREE.PerspectiveCamera(),
+      world: game.world,
+      reportEvent: () => {},
+      finish: () => {},
+    });
+    const targets = game.snapshot().targets;
+    expect(game.world).toEqual(config.world);
+    expect(targets.filter((t) => t.kind === "coin")).toHaveLength(config.spawn.coins!);
+    expect(targets.filter((t) => t.kind === "hazard")).toHaveLength(config.spawn.hazards!);
+    expect(game.snapshot().lives).toBe(config.spawn.lives);
+    game.dispose();
+  });
+
+  it("显式 options 优先于关卡配置", () => {
+    const config = findLevel("collect-01")!;
+    const game = new CollectGame({ level: config, lives: 1, timeLimit: 12 });
+    game.init({
+      scene: new THREE.Scene(),
+      camera: new THREE.PerspectiveCamera(),
+      world: game.world,
+      reportEvent: () => {},
+      finish: () => {},
+    });
+    expect(game.snapshot().lives).toBe(1);
+    expect(game.snapshot().timeLeft).toBeLessThanOrEqual(12);
+    game.dispose();
   });
 });

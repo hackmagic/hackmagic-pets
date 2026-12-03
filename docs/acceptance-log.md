@@ -6,6 +6,39 @@
 
 ## 记录列表
 
+## [L3 玩法扩展（接落物 + 关卡数据 + 编辑器）] · A 级 · 2026-12-03
+
+- 涉及模块：client（新玩法 / 关卡系统 / AI 适配 / UI / i18n）
+- 涉及文件/接口：
+  - 新增 `client/src/game/levels/`：`types.ts`（纯数据格式 + 上限）、`validate.ts`（白名单校验，19 例）、
+    `presets.ts`（4 个内置关卡，启动即校验）、`factory.ts`（关卡 → 工厂）
+  - 新增 `client/src/game/runtime/CatchGame.ts` + `CatchGame.test.ts`（12 例）
+  - 改 `GameTypes.ts`（`GameSnapshot.constraints.horizontalOnly`）、`PetAgent.ts`（patrol 模式 + 水平约束适配，+2 例）、
+    `CollectGame.ts`（关卡数据驱动，+2 例）、`GamePanel.tsx`（玩法 tab / 关卡选择 / 参数编辑）、
+    `styles.css`、13 个语言包（+14 key）、`locales.test.ts`
+- 自查单结果：9/9 通过，0 项未通过，0 项不适用
+  - [x] 编译通过（client `tsc --noEmit` 零输出；`npm run build` 成功）
+  - [x] 相关测试全部通过，新功能有测试覆盖（关卡校验 19 + 接落物 12 + AI 适配 2 + CollectGame 关卡 2）
+  - [x] 主流程手动实测通过，有截图证据（两玩法均实测通关/结算）
+  - [x] 异常输入不崩溃：UGC 恶意字段（未知 key/原型污染/越界数值/串场物品）全部拒绝；非法参数禁用开始按钮
+  - [x] 未引入新的安全风险：关卡是纯数据 + 白名单字段（PRD §风险表 UGC 项），校验器拒绝函数和原型污染，数值全部有界
+  - [x] 进度报告与实现记录已更新
+  - [x] 客户端可见文案过三语检查（实际 13 语言 × 238 key，missing=0 extra=0）
+  - [x] 无新增未处理 TODO / 占位实现
+- 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.50s`
+- 测试：✅ client **33 files / 447 passed / 0 failed**（含新增 35 例）；i18n 13 语言 × 238 key 全一致
+- 实测证据（真实浏览器，`http://127.0.0.1:1420`，非单测）：
+  - 关卡 UI：两个玩法 tab（🪙收集躲避 / ⭐接落物）、每玩法 2 关、编辑器 3 个参数字段
+  - 编辑器校验：目标数填 99 → 显示「超出范围」且开始按钮禁用；改成 5 命/90 秒 → 「关卡有效，可以开始」
+  - 关卡参数生效：collect-01 编辑后开局 `lives=5 / timeLeft=90`，自主模式收齐 9 金币通关（score 90，生命 5 未掉）
+  - 接落物入门关（catch-01）自主通关：score **100**（10 星全接）、生命 3、`lastEvent=clear`
+  - 跨玩法策略迁移：agent 在接落物里出现 `seek` / `flee` 形态，无需改一行代码
+  - 炸弹关（catch-02）：实测发现并修复两个真实缺陷——① 只剩炸弹时 agent 站着等到超时 → 新增 `patrol` 模式去安全位；② 只允许左右移动却发 dy 意图被裁 → `GameSnapshot.constraints.horizontalOnly` 让 AI 忽略 y 维度；③ 高空炸弹也触发避险把宠物逼到墙角 → 炸弹仅在接近接物线时给 risk。修复后形态只剩 `seek`/`flee`，`stuck`/`patrol` 误判消失，生命保持 3
+  - 截图：`docs/evidence/2026-12-03-l3-catch-autonomous-victory.png`
+- 文档同步：✅ `acceptance-log.md`、`progress-report.md`、`implementation.md`、`user-manual.md`、`pet-game-prd.md`（L3 状态 + 落地记录）
+- 结论：**通过**（A 级，2026-12-03）
+- 复核人（仅 S 级）：不适用（A 级）。说明：关卡数据校验涉及 UGC 安全，但只做**拒绝式校验**、无网络/无凭据/无持久化写入，定为 A 级；L4 接服务端持久化时才需 S 级复核。
+
 ## [L2 宠物自主游玩（PetAgent 效用决策）] · A 级 · 2026-12-03
 
 - 涉及模块：client（AI 决策 / 游戏宿主 / UI / i18n）

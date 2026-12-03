@@ -222,5 +222,19 @@
   "game.agent.flee": "躲危險",
   "game.agent.rest": "歇一會兒",
   "game.agent.stuck": "脫困中",
-  "game.agent.idle": "待機"
+  "game.agent.idle": "待機",
+  "game.desc.catch": "接落物",
+  "game.hintCatch": "接住金色星星得分，躲開紅色炸彈；漏掉星星會掉命",
+  "game.level.collect-01": "初次試身",
+  "game.level.collect-02": "密集突圍",
+  "game.level.catch-01": "接住星光",
+  "game.level.catch-02": "當心炸彈",
+  "game.edit.open": "編輯關卡",
+  "game.edit.close": "收起編輯",
+  "game.edit.lives": "生命",
+  "game.edit.time": "時間（秒）",
+  "game.edit.count": "目標數",
+  "game.edit.valid": "關卡有效，可以開始",
+  "game.edit.reset": "重設為初始關卡",
+  "game.agent.patrol": "找個安全位置"
 }

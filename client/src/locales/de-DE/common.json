@@ -222,5 +222,19 @@
   "game.agent.flee": "Gefahr ausweichen",
   "game.agent.rest": "Ruht sich aus",
   "game.agent.stuck": "Befreit sich",
-  "game.agent.idle": "Leerlauf"
+  "game.agent.idle": "Leerlauf",
+  "game.desc.catch": "Fangen",
+  "game.hintCatch": "Goldsterne fangen, rote Bomben ausweichen; verpasste Sterne kosten ein Leben",
+  "game.level.collect-01": "Erste Schritte",
+  "game.level.collect-02": "Dichter Durchbruch",
+  "game.level.catch-01": "Sterne fangen",
+  "game.level.catch-02": "Vorsicht vor Bomben",
+  "game.edit.open": "Level bearbeiten",
+  "game.edit.close": "Editor schließen",
+  "game.edit.lives": "Leben",
+  "game.edit.time": "Zeit (s)",
+  "game.edit.count": "Zielzahl",
+  "game.edit.valid": "Level gültig — bereit zum Spielen",
+  "game.edit.reset": "Auf Ursprung zurücksetzen",
+  "game.agent.patrol": "Sucher sicheren Platz"
 }

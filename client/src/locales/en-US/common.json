@@ -222,5 +222,19 @@
   "game.agent.flee": "Dodging",
   "game.agent.rest": "Resting",
   "game.agent.stuck": "Unsticking",
-  "game.agent.idle": "Idle"
+  "game.agent.idle": "Idle",
+  "game.desc.catch": "Catch",
+  "game.hintCatch": "Catch gold stars for points, dodge red bombs; missing a star costs a life",
+  "game.level.collect-01": "First Steps",
+  "game.level.collect-02": "Dense Breakout",
+  "game.level.catch-01": "Catch the Stars",
+  "game.level.catch-02": "Mind the Bombs",
+  "game.edit.open": "Edit level",
+  "game.edit.close": "Close editor",
+  "game.edit.lives": "Lives",
+  "game.edit.time": "Time (s)",
+  "game.edit.count": "Target count",
+  "game.edit.valid": "Level valid — ready to play",
+  "game.edit.reset": "Reset to original",
+  "game.agent.patrol": "Finding a safe spot"
 }

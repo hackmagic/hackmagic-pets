@@ -23,6 +23,7 @@ import type {
   GameTarget,
   PetIntent,
 } from "./GameTypes";
+import type { LevelConfig } from "../levels/types";
 
 export interface CollectCoinOption {
   x: number;
@@ -42,6 +43,10 @@ export interface CollectHazardOption {
 
 /** 玩法可调参数；测试通过它构造确定性的小场景 */
 export interface CollectOptions {
+  /** 关卡数据（提供时从 level 读 world/layout/spawn/rules，显式 options 优先） */
+  level?: LevelConfig;
+  /** 世界尺寸；关卡提供时优先用关卡的 */
+  world?: { width: number; height: number };
   start?: { x: number; y: number };
   coins?: CollectCoinOption[];
   hazards?: CollectHazardOption[];
@@ -117,7 +122,7 @@ function clamp(value: number, min: number, max: number): number {
 export class CollectGame implements GameController {
   readonly id = "collect";
   readonly title = "收集躲避";
-  readonly world = WORLD;
+  readonly world: { width: number; height: number };
   readonly camera = CAMERA;
 
   private ctx: GameContext | null = null;
@@ -149,15 +154,34 @@ export class CollectGame implements GameController {
   private runState: GameStatus = "playing";
 
   constructor(opts: CollectOptions = {}) {
-    this.start = { x: opts.start?.x ?? 0, y: opts.start?.y ?? 3.1 };
-    this.coinOptions = opts.coins ?? DEFAULT_COINS;
-    this.hazardOptions = opts.hazards ?? DEFAULT_HAZARDS;
-    this.livesMax = opts.lives ?? 3;
-    this.timeLimit = opts.timeLimit ?? 60;
+    const level = opts.level;
+    // 关卡 layout 是纯数据：coin → 金币坐标，hazard → 危险物坐标。
+    // 危险物的巡逻参数（amp/speed/phase）关卡不描述，用下标派生，
+    // 保证同一关卡每次进入的巡逻模式一致（确定性）。
+    const coinsFromLevel = level
+      ? level.layout.filter((p) => p.kind === "coin").map((p) => ({ x: p.x, y: p.y }))
+      : [];
+    const hazardsFromLevel = level
+      ? level.layout.filter((p) => p.kind === "hazard").map((p, i) => ({
+          x: p.x,
+          y: p.y,
+          amp: 1.8 + (i % 3) * 0.6,
+          speed: 0.7 + (i % 4) * 0.15,
+          phase: i * 1.3,
+        }))
+      : [];
+
+    this.world = opts.world ?? level?.world ?? WORLD;
+    this.start = opts.start ?? { x: 0, y: this.world.height / 2 - 0.9 };
+    this.coinOptions = opts.coins ?? (coinsFromLevel.length ? coinsFromLevel : DEFAULT_COINS);
+    this.hazardOptions = opts.hazards ?? (hazardsFromLevel.length ? hazardsFromLevel : DEFAULT_HAZARDS);
+    this.livesMax = opts.lives ?? level?.spawn.lives ?? 3;
+    this.timeLimit = opts.timeLimit ?? level?.rules.timeLimit ?? 60;
     this.speed = opts.speed ?? 3.2;
     this.pickupRadius = opts.pickupRadius ?? 0.62;
     this.hitRadius = opts.hitRadius ?? 0.62;
     this.invulnerableFor = opts.invulnerableFor ?? 1.2;
+    // 胜利目标数 = layout 里的金币数（收齐即胜），与关卡 count 字段一致。
   }
 
   init(ctx: GameContext): void {

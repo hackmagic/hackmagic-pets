@@ -222,5 +222,19 @@
   "game.agent.flee": "Уворачивается",
   "game.agent.rest": "Отдыхает",
   "game.agent.stuck": "Выбирается",
-  "game.agent.idle": "Ожидание"
+  "game.agent.idle": "Ожидание",
+  "game.desc.catch": "Ловля",
+  "game.hintCatch": "Ловите золотые звёзды, избегайте красных бомб; пропущенная звезда стоит одной жизни",
+  "game.level.collect-01": "Первые шаги",
+  "game.level.collect-02": "Плотный прорыв",
+  "game.level.catch-01": "Лови звёзды",
+  "game.level.catch-02": "Осторожно: бомбы",
+  "game.edit.open": "Редактировать уровень",
+  "game.edit.close": "Закрыть редактор",
+  "game.edit.lives": "Жизни",
+  "game.edit.time": "Время (с)",
+  "game.edit.count": "Цель",
+  "game.edit.valid": "Уровень корректен — можно играть",
+  "game.edit.reset": "Сбросить уровень",
+  "game.agent.patrol": "Ищет безопасное место"
 }

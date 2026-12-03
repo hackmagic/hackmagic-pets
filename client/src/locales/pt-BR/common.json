@@ -222,5 +222,19 @@
   "game.agent.flee": "Desviando",
   "game.agent.rest": "Descansando",
   "game.agent.stuck": "Saindo da parede",
-  "game.agent.idle": "Ocioso"
+  "game.agent.idle": "Ocioso",
+  "game.desc.catch": "Pegar",
+  "game.hintCatch": "Pegue estrelas douradas, desvie de bombas vermelhas; perder uma estrela custa uma vida",
+  "game.level.collect-01": "Primeiros passos",
+  "game.level.collect-02": "Ruptura densa",
+  "game.level.catch-01": "Pegue as estrelas",
+  "game.level.catch-02": "Cuidado com as bombas",
+  "game.edit.open": "Editar fase",
+  "game.edit.close": "Fechar editor",
+  "game.edit.lives": "Vidas",
+  "game.edit.time": "Tempo (s)",
+  "game.edit.count": "Meta",
+  "game.edit.valid": "Fase válida — pronta para jogar",
+  "game.edit.reset": "Restaurar fase original",
+  "game.agent.patrol": "Procurando lugar seguro"
 }

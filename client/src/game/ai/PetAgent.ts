@@ -93,7 +93,7 @@ export const DEFAULT_AGENT_TUNING: PetAgentTuning = {
 };
 
 /** 当前决策形态；供 UI 显示「宠物正在做什么」与调试探针断言 */
-export type AgentMode = "seek" | "flee" | "rest" | "stuck" | "idle";
+export type AgentMode = "seek" | "flee" | "rest" | "stuck" | "patrol" | "idle";
 
 export interface AgentDecisionInfo {
   mode: AgentMode;
@@ -196,6 +196,14 @@ export class PetAgent {
     const { snapshot, pet, petState, world, dt } = input;
     if (!Number.isFinite(dt) || dt <= 0) return this.finish({ type: "idle" }, "idle", null, 0);
 
+    // 玩法声明的水平约束：把目标 y 投影到宠物所在高度，
+    // 后续所有距离/方向计算自然只剩 x 维度。这样 AI 不会发出
+    // 被玩法裁掉的 dy 意图，也就不会误判成「卡住」。
+    const horizontalOnly = snapshot.constraints?.horizontalOnly === true;
+    const effectiveTargets = horizontalOnly
+      ? snapshot.targets.map((t) => ({ ...t, y: pet.y }))
+      : snapshot.targets;
+
     this.retargetIn = Math.max(0, this.retargetIn - dt);
     this.restCooldown = Math.max(0, this.restCooldown - dt);
     this.restFor = Math.max(0, this.restFor - dt);
@@ -209,7 +217,7 @@ export class PetAgent {
     }
 
     // ── 1. 避险：每帧实时算，不受目标锁定影响 ──────────────────
-    const flee = this.computeFlee(pet, snapshot.targets);
+    const flee = this.computeFlee(pet, effectiveTargets);
     if (flee) {
       return this.finish(normalizeIntent(flee), "flee", null, 0);
     }
@@ -236,9 +244,14 @@ export class PetAgent {
     }
 
     // ── 4. 收集：按效用选目标（带锁定，避免抖动） ──────────────
-    const candidates = snapshot.targets.filter((t) => !isHazard(t));
+    const candidates = effectiveTargets.filter((t) => !isHazard(t));
     if (candidates.length === 0) {
       this.lockedTargetId = null;
+      // 场上只剩危险物时**不要原地待机**：接落物这类玩法会因此白白等到超时。
+      // 巡逻到「离所有危险物最远的空位」，既是安全站位，也更接近下一个
+      // 生成点。L2 的收集躲避收齐金币后宿主会结算，不会走到这里。
+      const patrol = this.patrolDirection(pet, effectiveTargets, world);
+      if (patrol) return this.finish(patrol, "patrol", null, 0);
       return this.finish({ type: "idle" }, "idle", null, 0);
     }
 
@@ -271,6 +284,51 @@ export class PetAgent {
   }
 
   // ── 内部 ──────────────────────────────────────────────────────
+
+  /**
+   * 无正价值目标时的巡逻方向：在场地内采样 3×3 网格，
+   * 选「离所有危险物最远、且不在当前位置」的点。
+   *
+   * 确定性（固定网格 + 固定顺序），不用 Math.random，便于回归测试。
+   * 场上无危险物时返回 null（调用方降级为 idle）。
+   */
+  private patrolDirection(
+    pet: { x: number; y: number },
+    targets: GameTarget[],
+    world: { width: number; height: number },
+  ): PetIntent | null {
+    const hazards = targets.filter(isHazard);
+    if (hazards.length === 0) return null;
+
+    const halfW = world.width / 2 - 0.5;
+    const halfH = world.height / 2 - 0.5;
+    let best: { x: number; y: number } | null = null;
+    let bestScore = -Infinity;
+    for (const fx of [-1, 0, 1]) {
+      for (const fy of [-1, 0, 1]) {
+        const point = { x: fx * halfW, y: fy * halfH };
+        const travel = distance(point, pet);
+        // 排除当前位置附近的采样点：巡逻的目的是「换个位置等」，
+        // 原地不动正是我们要修的 bug（接落物里站着等到超时）。
+        if (travel < 0.5) continue;
+        // 安全分：离最近危险物越远越好
+        let safety = Infinity;
+        for (const h of hazards) safety = Math.min(safety, distance(point, h));
+        // 移动成本：离当前位置太远不划算（防止每次都跑到对角）
+        const cost = travel * 0.25;
+        const score = Math.min(safety, this.cfg.hazardAvoidRadius * 2) - cost;
+        if (score > bestScore) {
+          bestScore = score;
+          best = point;
+        }
+      }
+    }
+    if (!best) return null;
+    const dx = best.x - pet.x;
+    const dy = best.y - pet.y;
+    if (Math.hypot(dx, dy) < 0.1) return null;
+    return normalizeIntent({ dx, dy });
+  }
 
   /** 所有近处危险物的排斥向量之和；无危险时返回 null */
   private computeFlee(

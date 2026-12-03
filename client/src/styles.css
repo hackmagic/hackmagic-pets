@@ -1448,6 +1448,95 @@ body {
   white-space: nowrap;
 }
 
+/* L3 关卡选择与编辑器 */
+.gp-levels {
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.gp-item-meta {
+  float: right;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.gp-edit-toggle {
+  width: 100%;
+  padding: 6px 0;
+  margin-bottom: 8px;
+  border-radius: 7px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.gp-edit-toggle:hover {
+  color: var(--text);
+  border-color: var(--accent, #6aa9ff);
+}
+
+.gp-editor {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+  padding: 8px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(106, 169, 255, 0.06);
+  border: 1px solid var(--border);
+}
+
+.gp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gp-field input {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--panel, rgba(0, 0, 0, 0.2));
+  color: var(--text);
+  font-size: 12px;
+}
+
+.gp-valid {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.gp-valid.ok {
+  color: #4ade80;
+}
+
+.gp-valid.bad {
+  color: #ff6b81;
+}
+
+.gp-reset-level {
+  grid-column: 1 / -1;
+  padding: 5px 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.gp-start:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .gp-hud {
   display: flex;
   gap: 10px;

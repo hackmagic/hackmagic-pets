@@ -222,5 +222,19 @@
   "game.agent.flee": "Évite le danger",
   "game.agent.rest": "Se repose",
   "game.agent.stuck": "Se dégage",
-  "game.agent.idle": "Inactif"
+  "game.agent.idle": "Inactif",
+  "game.desc.catch": "Attraper",
+  "game.hintCatch": "Attrapez les étoiles d'or, évitez les bombes rouges ; rater une étoile coûte une vie",
+  "game.level.collect-01": "Premiers pas",
+  "game.level.collect-02": "Percée dense",
+  "game.level.catch-01": "Attrapez les étoiles",
+  "game.level.catch-02": "Attention aux bombes",
+  "game.edit.open": "Modifier le niveau",
+  "game.edit.close": "Fermer l'éditeur",
+  "game.edit.lives": "Vies",
+  "game.edit.time": "Temps (s)",
+  "game.edit.count": "Objectif",
+  "game.edit.valid": "Niveau valide — prêt à jouer",
+  "game.edit.reset": "Réinitialiser",
+  "game.agent.patrol": "Cherche un coin sûr"
 }

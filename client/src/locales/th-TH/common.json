@@ -222,5 +222,19 @@
   "game.agent.flee": "หลบอันตราย",
   "game.agent.rest": "พักผ่อน",
   "game.agent.stuck": "กำลังหลุด",
-  "game.agent.idle": "รออยู่"
+  "game.agent.idle": "รออยู่",
+  "game.desc.catch": "รับของ",
+  "game.hintCatch": "เก็บดาวสีทอง หลบระเบิดสีแดง ถ้าพลาดดาวจะเสียชีวิต",
+  "game.level.collect-01": "ก้าวแรก",
+  "game.level.collect-02": "ฝ่าแน่น",
+  "game.level.catch-01": "รับดาว",
+  "game.level.catch-02": "ระวังระเบิด",
+  "game.edit.open": "แก้ไขด่าน",
+  "game.edit.close": "ปิดตัวแก้ไข",
+  "game.edit.lives": "ชีวิต",
+  "game.edit.time": "เวลา (วิ)",
+  "game.edit.count": "เป้าหมาย",
+  "game.edit.valid": "ด่านถูกต้อง พร้อมเล่น",
+  "game.edit.reset": "รีเซ็ตด่าน",
+  "game.agent.patrol": "หาที่ปลอดภัย"
 }

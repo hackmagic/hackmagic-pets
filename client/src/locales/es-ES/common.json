@@ -222,5 +222,19 @@
   "game.agent.flee": "Esquivando",
   "game.agent.rest": "Descansando",
   "game.agent.stuck": "Liberándose",
-  "game.agent.idle": "Inactivo"
+  "game.agent.idle": "Inactivo",
+  "game.desc.catch": "Atrapar",
+  "game.hintCatch": "Atrapa estrellas doradas, esquiva bombas rojas; perder una estrella quita una vida",
+  "game.level.collect-01": "Primeros pasos",
+  "game.level.collect-02": "Ruptura densa",
+  "game.level.catch-01": "Atrapa estrellas",
+  "game.level.catch-02": "Cuidado con las bombas",
+  "game.edit.open": "Editar nivel",
+  "game.edit.close": "Cerrar editor",
+  "game.edit.lives": "Vidas",
+  "game.edit.time": "Tiempo (s)",
+  "game.edit.count": "Objetivo",
+  "game.edit.valid": "Nivel válido — listo para jugar",
+  "game.edit.reset": "Restablecer nivel",
+  "game.agent.patrol": "Buscando un lugar seguro"
 }

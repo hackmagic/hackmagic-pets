@@ -222,5 +222,19 @@
   "game.agent.flee": "危険回避",
   "game.agent.rest": "休憩中",
   "game.agent.stuck": "脱出中",
-  "game.agent.idle": "待機"
+  "game.agent.idle": "待機",
+  "game.desc.catch": "キャッチ",
+  "game.hintCatch": "金色の星を拾ってスコア、赤い爆弾は回避。星を落とすとライフ減少",
+  "game.level.collect-01": "初めての一歩",
+  "game.level.collect-02": "密集突破",
+  "game.level.catch-01": "星をつかめ",
+  "game.level.catch-02": "爆弾に注意",
+  "game.edit.open": "ステージ編集",
+  "game.edit.close": "編集を閉じる",
+  "game.edit.lives": "ライフ",
+  "game.edit.time": "時間（秒）",
+  "game.edit.count": "目標数",
+  "game.edit.valid": "ステージは有効です",
+  "game.edit.reset": "初期ステージに戻す",
+  "game.agent.patrol": "安全な場所へ"
 }

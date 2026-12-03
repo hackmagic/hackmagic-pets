@@ -222,5 +222,19 @@
   "game.agent.flee": "Né nguy hiểm",
   "game.agent.rest": "Nghỉ ngơi",
   "game.agent.stuck": "Thoát kẹt",
-  "game.agent.idle": "Chờ"
+  "game.agent.idle": "Chờ",
+  "game.desc.catch": "Bắt lấy",
+  "game.hintCatch": "Bắt sao vàng, né bom đỏ; để sót sao sẽ mất một mạng",
+  "game.level.collect-01": "Bước đầu",
+  "game.level.collect-02": "Phá vỡ dày đặc",
+  "game.level.catch-01": "Bắt lấy các sao",
+  "game.level.catch-02": "Coi chừng bom",
+  "game.edit.open": "Sửa màn chơi",
+  "game.edit.close": "Đóng trình sửa",
+  "game.edit.lives": "Mạng",
+  "game.edit.time": "Thời gian (giây)",
+  "game.edit.count": "Mục tiêu",
+  "game.edit.valid": "Màn chơi hợp lệ",
+  "game.edit.reset": "Đặt lại màn chơi",
+  "game.agent.patrol": "Tìm chỗ an toàn"
 }

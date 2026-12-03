@@ -182,7 +182,7 @@ describe("PetAgent · 决策优先级", () => {
     if (intent.type === "move") expect(Math.hypot(intent.dx, intent.dy)).toBeCloseTo(1, 5);
   });
 
-  it("没有可收集目标时保持待机，不生产无效意图", () => {
+  it("没有可收集目标且场上有危险物时，巡逻到安全位置而不是原地待机", () => {
     const agent = new PetAgent();
     const input = makeInput({
       snapshot: {
@@ -191,7 +191,47 @@ describe("PetAgent · 决策优先级", () => {
         level: 1,
         timeLeft: 60,
         pet: { x: 0, y: 0 },
-        targets: [hazard("h", 5, 0)],
+        targets: [hazard("h", 3, 0)], // 默认避险半径 1.6，3.0 在半径外
+      },
+    });
+    const intent = agent.decide(input);
+    expect(agent.decision.mode).toBe("patrol");
+    expect(intent.type).toBe("move");
+    if (intent.type === "move") expect(Math.hypot(intent.dx, intent.dy)).toBeCloseTo(1, 5);
+  });
+
+  it("水平约束下只输出水平意图（接落物玩法声明 horizontalOnly）", () => {
+    const agent = new PetAgent();
+    const input = makeInput({
+      snapshot: {
+        score: 0,
+        lives: 3,
+        level: 1,
+        timeLeft: 60,
+        pet: { x: 0, y: -3 },
+        targets: [coin("c", 3, 3)], // 目标在「高处」
+        constraints: { horizontalOnly: true },
+      },
+      pet: { x: 0, y: -3 },
+    });
+    const intent = agent.decide(input);
+    expect(intent.type).toBe("move");
+    if (intent.type === "move") {
+      expect(intent.dx).toBeGreaterThan(0);
+      expect(intent.dy).toBe(0); // y 被投影掉
+    }
+  });
+
+  it("场上完全无目标时保持待机，不生产无效意图", () => {
+    const agent = new PetAgent();
+    const input = makeInput({
+      snapshot: {
+        score: 0,
+        lives: 3,
+        level: 1,
+        timeLeft: 60,
+        pet: { x: 0, y: 0 },
+        targets: [],
       },
     });
     expect(agent.decide(input).type).toBe("idle");

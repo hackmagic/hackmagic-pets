@@ -222,5 +222,19 @@
   "game.agent.flee": "위험 회피",
   "game.agent.rest": "쉬는 중",
   "game.agent.stuck": "벗어나는 중",
-  "game.agent.idle": "대기"
+  "game.agent.idle": "대기",
+  "game.desc.catch": "잡기",
+  "game.hintCatch": "금색 별을 잡아 점수를 얻고 빨간 폭탄을 피하세요. 별을 놓치면 목숨 감소",
+  "game.level.collect-01": "첫 도전",
+  "game.level.collect-02": "밀집 돌파",
+  "game.level.catch-01": "별 잡기",
+  "game.level.catch-02": "폭탄 주의",
+  "game.edit.open": "레벨 편집",
+  "game.edit.close": "편집 닫기",
+  "game.edit.lives": "목숨",
+  "game.edit.time": "시간(초)",
+  "game.edit.count": "목표 수",
+  "game.edit.valid": "레벨이 유효합니다",
+  "game.edit.reset": "원래 레벨로 초기화",
+  "game.agent.patrol": "안전한 곳 찾기"
 }
