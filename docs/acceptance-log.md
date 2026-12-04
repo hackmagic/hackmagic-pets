@@ -33,7 +33,7 @@
   - [x] 进度报告与实现记录、用户手册已更新
   - [x] 无新增未处理 TODO / 占位实现
 - 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.64s`；server `cargo check --all-targets` 通过；Tauri `cargo test/clippy` 通过
-- 测试：✅ client **34 files / 455 passed / 0 failed**（含新增 8 例）；server **104 passed / 4 ignored**（含新增 6 例）；Tauri **136 passed**（含新增 2 例）；AI 服务 **38 passed**；两侧 clippy 零告警；i18n 13 语言 × **240 key** 全一致
+- 测试：✅ client **34 files / 455 passed / 0 failed**（含新增 8 例）；server **104 passed / 4 ignored**（含新增 6 例）；Tauri **136 passed**（含新增 2 例）；AI 服务 **38 passed**；两侧 clippy 零告警；i18n 13 语言 × **240 key** 全一致；推送后 CI run `47245841801` **全绿**（client / server / ai-service / e2e 含 PG 真库）
 - 实测证据（真实浏览器 `http://localhost:1420` + 真实 Rust 服务端 `:8080`，非 mock）：
   - 注册/登录真实账号后进入 collect-01，时限改 10 秒 → 超时判负；`localStorage` 写入 `plays=1 / totalSeconds=28 / cleared=false`
   - 服务端核对：`GET /progress` → `best_score=0, plays=1, total_seconds=28`；`GET /records` → `mode=player, outcome=lost, duration=28`
