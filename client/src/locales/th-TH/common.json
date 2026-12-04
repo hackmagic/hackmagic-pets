@@ -236,5 +236,7 @@
   "game.edit.count": "เป้าหมาย",
   "game.edit.valid": "ด่านถูกต้อง พร้อมเล่น",
   "game.edit.reset": "รีเซ็ตด่าน",
-  "game.agent.patrol": "หาที่ปลอดภัย"
+  "game.agent.patrol": "หาที่ปลอดภัย",
+  "game.best": "สถิติ {{score}} · เล่น {{plays}} ครั้ง",
+  "game.bestShort": "สถิติ {{score}}"
 }

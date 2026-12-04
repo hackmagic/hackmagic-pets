@@ -266,10 +266,15 @@ export default function App() {
    * 游戏与桌宠共用同一个 Three.js 场景（PetScene），所以这里只传玩法工厂，
    * 由 PetScene 负责建宿主、切相机、切输入上下文。
    */
-  const handleEnterGame = (factory: GameFactory, gameId: string, mode: GameMode) => {
+  const handleEnterGame = (
+    factory: GameFactory,
+    gameId: string,
+    mode: GameMode,
+    levelId: string,
+  ) => {
     const scene = sceneRef.current;
     if (!scene) return;
-    scene.enterGame(factory, mode);
+    scene.enterGame(factory, mode, levelId);
     // 进游戏后把桌面快捷键让位给游戏（PetScene 内部已切上下文），
     // 这里只做 UI 侧的提示更新
     console.info(`[App] 进入游戏：${gameId}（${mode}）`);

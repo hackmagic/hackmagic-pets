@@ -236,5 +236,7 @@
   "game.edit.count": "Zielzahl",
   "game.edit.valid": "Level gültig — bereit zum Spielen",
   "game.edit.reset": "Auf Ursprung zurücksetzen",
-  "game.agent.patrol": "Sucher sicheren Platz"
+  "game.agent.patrol": "Sucher sicheren Platz",
+  "game.best": "Bestwert {{score}} · {{plays}} Partien",
+  "game.bestShort": "Bestwert {{score}}"
 }

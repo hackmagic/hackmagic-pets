@@ -236,5 +236,7 @@
   "game.edit.count": "Target",
   "game.edit.valid": "Level valid — siap dimainkan",
   "game.edit.reset": "Kembalikan ke awal",
-  "game.agent.patrol": "Cari tempat aman"
+  "game.agent.patrol": "Cari tempat aman",
+  "game.best": "Rekor {{score}} · {{plays}} kali main",
+  "game.bestShort": "Rekor {{score}}"
 }

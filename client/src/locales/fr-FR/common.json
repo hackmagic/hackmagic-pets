@@ -236,5 +236,7 @@
   "game.edit.count": "Objectif",
   "game.edit.valid": "Niveau valide — prêt à jouer",
   "game.edit.reset": "Réinitialiser",
-  "game.agent.patrol": "Cherche un coin sûr"
+  "game.agent.patrol": "Cherche un coin sûr",
+  "game.best": "Record {{score}} · {{plays}} parties",
+  "game.bestShort": "Record {{score}}"
 }

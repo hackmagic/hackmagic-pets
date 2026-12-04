@@ -157,6 +157,7 @@ fn build_app(state: AppState, rate_state: Option<rate_limit::RateLimitState>) ->
         .merge(routes::device::router())
         .merge(routes::webhook::router())
         .merge(routes::pet_memory::router())
+        .merge(routes::game::router())
         .merge(monitor::router())
         .with_state(state)
         .layer(cors)

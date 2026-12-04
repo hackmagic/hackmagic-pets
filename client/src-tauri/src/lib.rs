@@ -48,6 +48,8 @@ pub fn run() {
             assistant_collect_browsers,
             assistant_collect_activity,
             assistant_collect_recent_files,
+            // 游戏时长 → 习惯挖掘（L4）
+            assistant_record_game_play,
             // 精选目录与推荐（PRD 4.4）
             assistant_catalog_info,
             assistant_recommend,

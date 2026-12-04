@@ -31,6 +31,8 @@ import { LocalTTS } from "../studio/LocalTTS";
 import { usePetStore } from "../store/petStore";
 import { useGameStore, type GameMode } from "../store/gameStore";
 import { PetAgent } from "../game/ai/PetAgent";
+import { gameProgress } from "../game/progress/GameProgressSync";
+import { recordGamePlay } from "../game/progress/GameActivity";
 import { getPetGrowth, usePetCollection } from "../store/petCollectionStore";
 import {
   GameHost,
@@ -184,6 +186,10 @@ export class PetScene {
   private petAgent: PetAgent | null = null;
   /** 上一帧的游戏状态，用于检测结算（只结算一次） */
   private lastGameStatus: string | null = null;
+  /** 本局关卡 id（L4：进度按「玩法 × 关卡」统计） */
+  private gameLevelId = "";
+  /** 本局开始时间（ms），用于计算游玩时长 */
+  private gameStartedAt = 0;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -743,9 +749,10 @@ export class PetScene {
    * 顺序有讲究——输入上下文最后切，避免在相机还没切好时
    * 就把按键喂给玩法，玩法拿到一个错位的世界。
    */
-  enterGame(factory: GameFactory, mode: GameMode = "player"): void {
+  enterGame(factory: GameFactory, mode: GameMode = "player", levelId = ""): void {
     this.exitGame();
     this.gameKeys.clear();
+    this.gameLevelId = levelId;
 
     this.gameHost = new GameHost({
       scene: this.scene,
@@ -785,6 +792,10 @@ export class PetScene {
     // 输入上下文最后切
     this.inputContext = "game";
     this.setGameMode(mode);
+    this.gameStartedAt = performance.now();
+    // L4：先读本地进度（同步、离线可用），再异步拉服务端合并。
+    // 不用 await：进游戏不能被网络拖慢，进度晚到一点只影响「最高分」显示。
+    const local = gameProgress.get(controller.id, this.gameLevelId);
     useGameStore.getState().setGameState({
       inGame: true,
       gameId: controller.id,
@@ -793,6 +804,18 @@ export class PetScene {
       level: 1,
       status: "playing",
       timeLeft: 0,
+      bestScore: local?.bestScore ?? 0,
+      plays: local?.plays ?? 0,
+    });
+    void gameProgress.refreshFromServer().then((all) => {
+      // 期间可能已退出/换关，只在仍处于同一局时刷新 UI
+      if (!this.gameHost?.active || this.gameLevelId !== levelId) return;
+      const p = all[`${controller.id}::${levelId}`];
+      if (p) {
+        useGameStore
+          .getState()
+          .setGameState({ bestScore: p.bestScore, plays: p.plays });
+      }
     });
     this.actionLog.log(
       "game",
@@ -835,6 +858,8 @@ export class PetScene {
     this.gameHost = null;
     this.petAgent = null;
     this.lastGameStatus = null;
+    this.gameLevelId = "";
+    this.gameStartedAt = 0;
 
     if (this.gameCamera && this.showcaseCamera) {
       this.gameCamera.restoreShowcase(this.showcaseCamera);
@@ -1439,22 +1464,56 @@ export class PetScene {
   }
 
   /**
-   * 检测一局的结算跃迁，并把自主游玩的表现回写到成长数据。
+   * 检测一局的结算跃迁：写战绩/进度，并把自主游玩的表现回写到成长数据。
    *
-   * 只在 playing → won/lost 的那一帧处理一次。成长走现有
-   * `behavior.gainTrust` → `onGrowth` → `petCollectionStore` 通路，
-   * 自主游玩通关同样能让宠物成长（PRD §4.2 第 4 点）。
+   * 只在 playing → won/lost 的那一帧处理一次。玩家与自主两种模式都会记录
+   * （战绩要能区分模式，PRD §6.2），成长只奖励自主通关（PRD §4.2 第 4 点）。
    */
   private detectGameOutcome(): void {
-    const status = this.gameHost?.current.status ?? null;
+    const current = this.gameHost?.current;
+    const status = current?.status ?? null;
     if (status === this.lastGameStatus) return;
     const previous = this.lastGameStatus;
     this.lastGameStatus = status;
 
-    if (!this.petAgent || status !== "won") return;
-    if (previous === null) return; // 刚进场不是结算
+    // 刚进场（previous === null）不是结算；中途退出（status 变 null）也不算
+    if (!current || previous === null) return;
+    if (status !== "won" && status !== "lost") return;
 
-    const score = this.gameHost?.current.score ?? 0;
+    const score = current.score ?? 0;
+    const gameId = current.gameId ?? "";
+    const levelId = this.gameLevelId;
+    const duration = Math.max(0, Math.round((performance.now() - this.gameStartedAt) / 1000));
+    const mode = this.petAgent ? "auto" : "player";
+
+    if (gameId) {
+      // L4：本地立即写、服务端 best-effort；未登录/断网时进待补队列
+      void gameProgress
+        .record({
+          game_id: gameId,
+          level_id: levelId,
+          mode,
+          outcome: status,
+          score,
+          duration_seconds: duration,
+        })
+        .then((p) => {
+          useGameStore.getState().setGameState({ bestScore: p.bestScore, plays: p.plays });
+        });
+      // 习惯挖掘：仅 Tauri 且用户授权采集时生效，失败静默
+      void recordGamePlay(duration);
+    }
+
+    this.actionLog.log(
+      "game",
+      "system",
+      `本局结算：${status === "won" ? "通关" : "失败"}（得分 ${score}，${duration}s，${
+        mode === "auto" ? "宠物自主" : "玩家操作"
+      }）`,
+    );
+
+    if (!this.petAgent || status !== "won") return;
+
     const gain = Math.min(4, 1 + Math.floor(score / 50));
     this.behavior.gainTrust(gain);
     this.actionLog.log(

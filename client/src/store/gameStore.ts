@@ -32,6 +32,10 @@ interface GameStoreState {
   lives: number;
   /** 当前关卡 */
   level: number;
+  /** 本关历史最高分（L4：本地缓存 + 服务端合并） */
+  bestScore: number;
+  /** 本关累计游玩次数（含自主游玩） */
+  plays: number;
   /** 剩余时间（秒）；-1 表示无限制 */
   timeLeft: number;
   /** 玩法状态 */
@@ -50,6 +54,8 @@ export const useGameStore = create<GameStoreState>((set) => ({
   score: 0,
   lives: 0,
   level: 1,
+  bestScore: 0,
+  plays: 0,
   timeLeft: 0,
   status: "playing",
   setMode: (mode) => set({ mode }),
@@ -62,6 +68,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
       score: 0,
       lives: 0,
       level: 1,
+      // 最高分/次数是历史数据，退出游戏不清零（下次进入重新读取）
       timeLeft: 0,
       status: "playing",
       agentMode: null,

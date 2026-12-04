@@ -9,6 +9,7 @@ pub mod auth;
 pub mod health;
 pub mod licenses;
 pub mod favorites;
+pub mod game;
 pub mod orders;
 pub mod pet_memory;
 pub mod reviews;

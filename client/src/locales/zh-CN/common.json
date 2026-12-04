@@ -236,5 +236,7 @@
   "game.edit.count": "目标数",
   "game.edit.valid": "关卡有效，可以开始",
   "game.edit.reset": "重置为初始关卡",
-  "game.agent.patrol": "找个安全位置"
+  "game.agent.patrol": "找个安全位置",
+  "game.best": "最高分 {{score}} · 已玩 {{plays}} 次",
+  "game.bestShort": "最高分 {{score}}"
 }

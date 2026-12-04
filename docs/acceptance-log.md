@@ -6,6 +6,49 @@
 
 ## 记录列表
 
+## [L4 数据打通（进度/战绩持久化 + 跨端同步 + 习惯挖掘）] · A 级 · 2026-12-04
+
+- 涉及模块：server（迁移 / 仓储 / 路由）、client（同步 / 结算上报 / UI / i18n）、Tauri（习惯挖掘命令）
+- 涉及文件/接口：
+  - 新增 `server/migrations/005_pet_game.sql`（`pet_game_progress` / `pet_game_records` + 2 索引，幂等）
+  - 新增 `server/src/routes/game.rs`（3 个接口 + 6 例路由测试）；改 `repo.rs`（`GameRepo` 内存/PG 双实现、`Repository` 组合）、
+    `models.rs`（`GameProgress` / `GameRecord`）、`routes/mod.rs`、`main.rs`、`db.rs`（迁移列表 4→5）
+  - 新增 `client/src/game/progress/GameProgressSync.ts`（+8 例单测）、`GameActivity.ts`
+  - 改 `client/src/api/client.ts`（3 个方法 + 类型）、`pet/PetScene.ts`（结算上报 + 进场读进度）、
+    `store/gameStore.ts`（`bestScore` / `plays`）、`ui/GamePanel.tsx`（成绩展示 + 打开即拉取）、
+    `ui/ControlBar.tsx`、`App.tsx`（`onEnter` 透传 `levelId`）、`styles.css`、13 个语言包（+2 key）、`locales.test.ts`
+  - 改 `client/src-tauri/src/assistant/commands.rs`（`assistant_record_game_play`）、`store.rs`（`record_game_play` + 2 例单测）、`lib.rs`
+  - 接口：`GET /api/pet/games/progress`、`GET /api/pet/games/records?limit=`、`POST /api/pet/games/records`（均需 JWT）
+- **分级说明（为何定 A 而非 S）**：L3 记录里曾预判「L4 接服务端持久化时需 S 级复核」。实现后按实际风险重评为 A：
+  新表只存玩法统计（分数/次数/时长/胜负），**不含支付、凭据、身份信息或用户内容**；
+  写入接口沿用既有 JWT 鉴权与 `user_id` 覆盖规则，无越权面扩大；数据丢失只影响成绩展示，不影响账号、资产与桌面宠物主流程。
+  若后续把战绩用于排行榜、付费或对外分享，应升级为 S 级并补第二人复核。
+- 自查单结果：8/8 通过，0 项未通过，0 项不适用
+  - [x] 编译通过（client `tsc --noEmit` 零输出、`npm run build` 成功；server `cargo check --all-targets`；Tauri 编译通过）
+  - [x] 相关测试全部通过，新功能有测试覆盖（路由 6 + 同步 8 + Tauri 2）
+  - [x] 主流程手动实测通过，有截图证据（真实登录 + 真实服务端）
+  - [x] 异常输入不崩溃：非法 mode/outcome/负分/超长时长/含分号的 game_id 全部 400；无 token 401；服务端不可用时客户端回退本地
+  - [x] 未引入新的安全风险：无硬编码密钥；SQL 全部参数绑定；`user_id` 取 token 不信请求体；`game_id` 白名单字符 + 长度上限；分值/时长有界
+  - [x] 接口变更已同步 `api-reference.md`（3 个接口 + Tauri 命令）
+  - [x] 进度报告与实现记录、用户手册已更新
+  - [x] 无新增未处理 TODO / 占位实现
+- 编译：✅ client `npx tsc --noEmit` 零输出；`npm run build` → `✓ built in 2.64s`；server `cargo check --all-targets` 通过；Tauri `cargo test/clippy` 通过
+- 测试：✅ client **34 files / 455 passed / 0 failed**（含新增 8 例）；server **104 passed / 4 ignored**（含新增 6 例）；Tauri **136 passed**（含新增 2 例）；AI 服务 **38 passed**；两侧 clippy 零告警；i18n 13 语言 × **240 key** 全一致
+- 实测证据（真实浏览器 `http://localhost:1420` + 真实 Rust 服务端 `:8080`，非 mock）：
+  - 注册/登录真实账号后进入 collect-01，时限改 10 秒 → 超时判负；`localStorage` 写入 `plays=1 / totalSeconds=28 / cleared=false`
+  - 服务端核对：`GET /progress` → `best_score=0, plays=1, total_seconds=28`；`GET /records` → `mode=player, outcome=lost, duration=28`
+  - 自主模式通关：`score=90`、`lastEvent=clear`、结算面板显示「通关啦！最高分 90」；服务端进度 `best_score=90, cleared=true, plays=2`，战绩含 `mode=auto, outcome=won`
+  - 中途退出（restart 后立即退出，局内已得 20 分）→ 本地与服务端 `plays` 均**未增加**（只有打完的局记账）
+  - **跨设备**：清空 `hackmagic_game_progress_v1`（保留登录态）→ 刷新打开面板，成绩从服务端恢复为「最高分 90 · 已玩 3 次」
+  - **离线队列**：登出后完成一局 → 本地 `plays=3`、`pending` 含 1 条；重新登录打开面板 → `pending=[]`，服务端 `plays=3 / total_seconds=68`（离线局自动补传，未重复计数）
+  - **按玩法分离**：接落物完成一局 → 进度变为 2 条（collect plays=4 / catch plays=1），互不影响
+  - **鉴权**：不带 token 访问 `/api/pet/games/progress` → 401
+  - 截图：`docs/evidence/2026-12-04-l4-progress-sync.png`（关卡列表成绩）、`2026-12-04-l4-victory-record.png`（通关 + 最高分）
+  - 未覆盖：Tauri 习惯挖掘命令仅单测（`record_game_play` 分钟摊分/零值/超大值），**未启动桌面壳实机游玩**；已在 progress-report 与 PRD 标注
+- 文档同步：✅ `acceptance-log.md`、`progress-report.md`、`implementation.md`、`user-manual.md`、`pet-game-prd.md`（L4 状态 + 落地记录 + 已知限制）、`api-reference.md`
+- 结论：**通过**（A 级，2026-12-04）
+- 复核人（仅 S 级）：不适用（按上节分级说明定为 A 级）
+
 ## [L3 玩法扩展（接落物 + 关卡数据 + 编辑器）] · A 级 · 2026-12-03
 
 - 涉及模块：client（新玩法 / 关卡系统 / AI 适配 / UI / i18n）

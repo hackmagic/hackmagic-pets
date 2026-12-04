@@ -142,6 +142,63 @@ fn default_importance() -> f64 {
     0.5
 }
 
+/// 宠物游戏进度（用户 × 玩法 × 关卡）。
+///
+/// `best_score` 只增不减；`plays` / `total_seconds` 由每局战绩累加。
+/// `cleared` 表示该关是否通关过（用于断点续玩与成就判断）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GameProgress {
+    #[serde(default)]
+    pub user_id: String,
+    pub game_id: String,
+    #[serde(default)]
+    pub level_id: String,
+    #[serde(default)]
+    pub best_score: i64,
+    #[serde(default)]
+    pub plays: u32,
+    #[serde(default)]
+    pub total_seconds: i64,
+    #[serde(default)]
+    pub cleared: bool,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// 宠物游戏战绩（单局汇总）。
+///
+/// 只存汇总，不存逐帧事件——跨端同步的体积约束见 PRD §6.2。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct GameRecord {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub user_id: String,
+    pub game_id: String,
+    #[serde(default)]
+    pub level_id: String,
+    /// 游玩模式：player（玩家）/ auto（宠物自主）
+    #[serde(default = "default_game_mode")]
+    pub mode: String,
+    /// 结果：won / lost
+    #[serde(default = "default_game_outcome")]
+    pub outcome: String,
+    #[serde(default)]
+    pub score: i64,
+    #[serde(default)]
+    pub duration_seconds: i64,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+fn default_game_mode() -> String {
+    "player".to_string()
+}
+
+fn default_game_outcome() -> String {
+    "lost".to_string()
+}
+
 /// 商店商品评论
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Review {

@@ -236,5 +236,7 @@
   "game.edit.count": "Meta",
   "game.edit.valid": "Fase válida — pronta para jogar",
   "game.edit.reset": "Restaurar fase original",
-  "game.agent.patrol": "Procurando lugar seguro"
+  "game.agent.patrol": "Procurando lugar seguro",
+  "game.best": "Recorde {{score}} · {{plays}} partidas",
+  "game.bestShort": "Recorde {{score}}"
 }

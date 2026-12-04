@@ -236,5 +236,7 @@
   "game.edit.count": "目標数",
   "game.edit.valid": "ステージは有効です",
   "game.edit.reset": "初期ステージに戻す",
-  "game.agent.patrol": "安全な場所へ"
+  "game.agent.patrol": "安全な場所へ",
+  "game.best": "ベスト {{score}} · {{plays}} 回プレイ",
+  "game.bestShort": "ベスト {{score}}"
 }

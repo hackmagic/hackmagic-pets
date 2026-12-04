@@ -236,5 +236,7 @@
   "game.edit.count": "목표 수",
   "game.edit.valid": "레벨이 유효합니다",
   "game.edit.reset": "원래 레벨로 초기화",
-  "game.agent.patrol": "안전한 곳 찾기"
+  "game.agent.patrol": "안전한 곳 찾기",
+  "game.best": "최고 {{score}} · {{plays}}회 플레이",
+  "game.bestShort": "최고 {{score}}"
 }

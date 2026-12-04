@@ -72,6 +72,8 @@ const REQUIRED_KEYS = [
   "game.agent.stuck",
   "game.agent.patrol",
   "game.agent.idle",
+  "game.best",
+  "game.bestShort",
   "settings.bindMode",
   "settings.dynamic",
   "settings.locked",

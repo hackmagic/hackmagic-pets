@@ -207,6 +207,39 @@
 // 响应：{ "message": "遗产导入成功", "imported": 5 }
 ```
 
+**游戏进度（L4）**
+`GET /api/pet/games/progress` 🔒
+```json
+// 响应
+{
+  "count": 1,
+  "progress": [{
+    "user_id": "…", "game_id": "collect", "level_id": "collect-01",
+    "best_score": 90, "plays": 4, "total_seconds": 79, "cleared": true, "updated_at": 1796348411
+  }]
+}
+```
+
+**写入一局战绩（L4，同时累加进度）**
+`POST /api/pet/games/records` 🔒
+```json
+// 请求（只传汇总，不传逐帧事件）
+{
+  "game_id": "collect", "level_id": "collect-01",
+  "mode": "player", "outcome": "won", "score": 90, "duration_seconds": 42
+}
+// 响应
+{ "message": "已记录", "record": { … }, "progress": { "best_score": 90, "plays": 5, … } }
+```
+约束：`mode ∈ {player, auto}`、`outcome ∈ {won, lost}`、`score ∈ [0, 1000000]`、
+`duration_seconds ∈ [0, 86400]`、`game_id` 仅允许字母/数字/`-`/`_`（≤64 字符）。
+`user_id` 与 `id`、`created_at` 由服务端生成，请求体中的值会被覆盖。
+最高分由仓储层 `GREATEST` 合并，只增不减。
+
+**读取最近战绩（L4）**
+`GET /api/pet/games/records?limit=20` 🔒 → `{ "count": n, "records": [...] }`
+`limit` 默认 20，最大 500。
+
 ### 1.8 异步任务
 
 **提交 AI 生成任务**
@@ -529,6 +562,7 @@ signature = hex(HMAC-SHA256(PAYMENT_WEBHOOK_SECRET, payload))
 | `assistant_collect_browsers` | `windowDays?`、`includeHistory`、`includeBookmarks` | `BrowserCollection` | Chromium 系与 Firefox 的域名聚合与书签统计 |
 | `assistant_collect_activity` | `start?`、`end?` | `CollectorResult<ActivityBucket>` | 前台活动采样，M0 起为占位 |
 | `assistant_collect_recent_files` | `windowDays?` | `CollectorResult<RecentFileStats>` | 最近文件类型统计（Windows：读 Recent 下的快捷方式，只出数量与扩展名分布） |
+| `assistant_record_game_play` | `seconds` | `boolean` | 游戏时长按分钟写入 `activity_minutes`（app=`pet-game`）；未授权采集返回 `false`，不报错 |
 | `assistant_consent_grant` | `purpose`、`scope?` | `{ ok }` | 记录授权，同告知版本幂等 |
 | `assistant_consent_revoke` | `purpose` | `{ ok }` | 撤销授权 |
 | `assistant_consent_list` | 无 | `ConsentList` | 当前有效授权与告知版本 |

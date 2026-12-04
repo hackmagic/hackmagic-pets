@@ -236,5 +236,7 @@
   "game.edit.count": "Objetivo",
   "game.edit.valid": "Nivel válido — listo para jugar",
   "game.edit.reset": "Restablecer nivel",
-  "game.agent.patrol": "Buscando un lugar seguro"
+  "game.agent.patrol": "Buscando un lugar seguro",
+  "game.best": "Récord {{score}} · {{plays}} partidas",
+  "game.bestShort": "Récord {{score}}"
 }

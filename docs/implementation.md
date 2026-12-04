@@ -1,7 +1,7 @@
 # AI 宠物 · 实现记录
 
 > 版本：v1.2 · 记录全部功能的实际实现状态与运行方式
-> 最后核对：2026-12-03（逐条以当前工作区代码为准）
+> 最后核对：2026-12-04（逐条以当前工作区代码为准）
 
 **状态图例**：✅ 已实现且当前可用 · 🟡 部分实现（引擎/接口真实，但缺 UI 入口、缺持久化或依赖外部配置）· ❌ 未实现
 
@@ -76,12 +76,17 @@
 | 用户设置页 | ✅ 已实现（13 个 `settings.*` key 已补齐 13 语言） | `client/src/ui/SettingsPanel.tsx` |
 | 宠物养成（喂食/抚摸/饱食度） | ✅ 已实现 | `client/src/pet/PetBehavior.ts` |
 | 语音识别闭环（本地 VAD + 服务端 ASR） | ✅ 已实现 | `client/src/voice/*`（VAD/采集/编排）+ `server/src/routes/ai.rs` + `ai-service /ai/parse/voice` |
-| 客户端单元测试（vitest） | ✅ 已建立（33 文件 / 447 用例全通过） | `client/src/**/*.test.ts(x)` |
-| 多语言一致性校验 | ✅ 已建立（13 语言 × 238 key，missing=0 extra=0） | `client/scripts/check-i18n.mjs` |
+| 客户端单元测试（vitest） | ✅ 已建立（34 文件 / 455 用例全通过） | `client/src/**/*.test.ts(x)` |
+| 多语言一致性校验 | ✅ 已建立（13 语言 × 240 key，missing=0 extra=0） | `client/scripts/check-i18n.mjs` |
 | 关卡数据格式与校验 | ✅ 已建立（纯 JSON + 白名单校验；4 内置关卡） | `client/src/game/levels/` |
 | 本地小游戏宿主（L0） | ✅ 已实现（GameHost + 契约 + 相机 + 输入上下文隔离 + 沙盒） | `client/src/game/runtime/*` + `client/src/pet/PetScene.ts` |
 | 收集躲避玩法（L1） | ✅ 已实现（移动/收集/危险/生命/计时/结算/HUD/重开） | `client/src/game/runtime/CollectGame.ts` + `client/src/ui/GamePanel.tsx` |
 | 按住持续移动 | ✅ 已实现（keyup/blur 清理 + 逐逻辑步合成意图） | `client/src/input/InputManager.ts` + `client/src/game/runtime/GameInput.ts` |
+| 宠物自主游玩（L2） | ✅ 已实现（效用决策 seek/flee/rest/patrol/stuck + 行为状态机联动 + 双模式热切换） | `client/src/game/ai/PetAgent.ts` + `client/src/pet/PetScene.ts` |
+| 接落物玩法（L3） | ✅ 已实现（左右移动、星/炸弹、漏接扣命、关卡参数映射） | `client/src/game/runtime/CatchGame.ts` + `client/src/game/levels/factory.ts` |
+| 游戏进度/战绩持久化（L4） | ✅ 已实现（005 迁移 + GameRepo 内存/PG + 3 个鉴权接口 + 最高分只增不减） | `server/migrations/005_pet_game.sql` + `server/src/routes/game.rs` + `server/src/repo.rs` |
+| 游戏进度客户端同步（L4） | ✅ 已实现（localStorage 优先、登录上传、离线待补队列、多端合并取 max） | `client/src/game/progress/GameProgressSync.ts` + `client/src/pet/PetScene.ts` |
+| 游戏时长进习惯挖掘（L4） | ✅ 已实现（Tauri 命令按分钟写 `activity_minutes`，尊重采集授权） | `client/src-tauri/src/assistant/commands.rs` + `store.rs` + `client/src/game/progress/GameActivity.ts` |
 
 ---
 
@@ -102,7 +107,7 @@ npm run tauri dev    # Tauri 桌面应用（需 WebView2）
 ```bash
 cd server
 cargo run            # 监听 http://0.0.0.0:8080
-cargo test           # 单元测试（29 passed）
+cargo test           # 单元测试（104 passed / 4 ignored）
 ```
 
 ### 2.3 AI 微服务（Python）

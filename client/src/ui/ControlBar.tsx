@@ -19,7 +19,12 @@ interface ControlBarProps {
   /** 音乐效果（混响/循环/音高/速率）变化回调 */
   onApplyMusicFx: (fx: MusicFx) => void;
   /** 进入游戏 */
-  onEnterGame: (factory: GameFactory, gameId: string, mode: GameMode) => void;
+  onEnterGame: (
+    factory: GameFactory,
+    gameId: string,
+    mode: GameMode,
+    levelId: string,
+  ) => void;
   /** 退出游戏 */
   onExitGame: () => void;
   /** 切换玩家/自主模式 */

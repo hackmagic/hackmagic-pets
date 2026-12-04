@@ -1586,3 +1586,13 @@ body {
 .gp-restart:hover {
   background: var(--hover, rgba(255, 255, 255, 0.05));
 }
+
+/* L4 历史成绩：结算面板与关卡列表共用同一视觉语言 */
+.gp-best {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.gp-best-line {
+  margin: -2px 0 8px;
+}

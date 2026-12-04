@@ -236,5 +236,7 @@
   "game.edit.count": "Mục tiêu",
   "game.edit.valid": "Màn chơi hợp lệ",
   "game.edit.reset": "Đặt lại màn chơi",
-  "game.agent.patrol": "Tìm chỗ an toàn"
+  "game.agent.patrol": "Tìm chỗ an toàn",
+  "game.best": "Kỷ lục {{score}} · đã chơi {{plays}} lần",
+  "game.bestShort": "Kỷ lục {{score}}"
 }

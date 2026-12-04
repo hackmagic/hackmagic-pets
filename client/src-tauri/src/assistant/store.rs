@@ -715,6 +715,48 @@ impl Store {
         Ok(())
     }
 
+    /// 记录一段游戏游玩时长（L4 数据打通）。
+    ///
+    /// 把秒数摊到以当前时刻结尾的分钟桶里（每分钟最多 60 秒），
+    /// `app` 固定为 `pet-game`：使用报告与习惯挖掘按 app 聚合即可得到
+    /// 「用户每天晚上玩多久」，不会与真实应用名冲突。
+    ///
+    /// 上限 4 小时：异常大的入参只可能是伪造/计时错误，截断比写进报告更安全。
+    pub fn record_game_play(&self, seconds: u32) -> AssistResult<()> {
+        let total = seconds.min(4 * 60 * 60);
+        if total == 0 {
+            return Ok(());
+        }
+        let now = time::OffsetDateTime::parse(
+            &now_iso(),
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap_or_else(|_| time::OffsetDateTime::now_utc());
+        let offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
+        let local = now.to_offset(offset);
+        // 截断到分钟：秒/纳秒置零，保证 key 与采样器写入的分钟键同构
+        let mut minute = local
+            .replace_second(0)
+            .and_then(|t| t.replace_nanosecond(0))
+            .unwrap_or(local);
+        let mut remaining = total;
+        while remaining > 0 {
+            let chunk = remaining.min(60);
+            let key = format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}",
+                minute.year(),
+                u8::from(minute.month()),
+                minute.day(),
+                minute.hour(),
+                minute.minute()
+            );
+            self.record_activity_minute(&key, "pet-game", chunk, 0, 0)?;
+            remaining -= chunk;
+            minute -= time::Duration::minutes(1);
+        }
+        Ok(())
+    }
+
     /// 读时间区间内的分钟聚合记录，按分钟升序返回。
     pub fn activity_rows(&self, start: &str, end: &str) -> AssistResult<Vec<ActivityRow>> {
         let conn = self.lock()?;
@@ -1118,5 +1160,52 @@ mod tests {
         assert!(s.get_setting("provider").unwrap().is_none());
         assert_eq!(s.audit_count("collect.software").unwrap(), 0);
         assert_eq!(s.audit_count("data.purge_all").unwrap(), 1);
+    }
+
+    /// L4：游戏时长按分钟摊入 activity_minutes，可被报告聚合读回
+    #[test]
+    fn game_play_is_written_into_minute_buckets() {
+        let s = store();
+        // 90 秒 → 跨 2 个分钟桶（60 + 30），总秒数守恒
+        s.record_game_play(90).unwrap();
+
+        let now = time::OffsetDateTime::parse(
+            &now_iso(),
+            &time::format_description::well_known::Rfc3339,
+        )
+        .unwrap()
+        .to_offset(time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC));
+        let start = format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}",
+            now.year(),
+            u8::from(now.month()),
+            now.day(),
+            now.hour(),
+            now.minute()
+        );
+        // 往前多取 2 分钟，覆盖跨桶写入
+        let rows = s.activity_rows("2000-01-01T00:00", "2999-01-01T00:00").unwrap();
+        let total: u32 = rows.iter().map(|r| r.active_seconds).sum();
+        assert_eq!(total, 90);
+        assert!(rows.iter().all(|r| r.app == "pet-game"));
+        assert!(rows.iter().all(|r| r.active_seconds <= 60));
+        assert!(rows.iter().any(|r| r.minute_start == start));
+    }
+
+    /// 0 秒 / 异常大值：前者不写，后者被截断到 4 小时
+    #[test]
+    fn game_play_clamps_and_ignores_zero() {
+        let s = store();
+        s.record_game_play(0).unwrap();
+        assert!(s.activity_rows("2000-01-01T00:00", "2999-01-01T00:00").unwrap().is_empty());
+
+        s.record_game_play(u32::MAX).unwrap();
+        let total: u32 = s
+            .activity_rows("2000-01-01T00:00", "2999-01-01T00:00")
+            .unwrap()
+            .iter()
+            .map(|r| r.active_seconds)
+            .sum();
+        assert_eq!(total, 4 * 60 * 60);
     }
 }

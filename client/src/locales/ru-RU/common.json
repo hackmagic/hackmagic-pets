@@ -236,5 +236,7 @@
   "game.edit.count": "Цель",
   "game.edit.valid": "Уровень корректен — можно играть",
   "game.edit.reset": "Сбросить уровень",
-  "game.agent.patrol": "Ищет безопасное место"
+  "game.agent.patrol": "Ищет безопасное место",
+  "game.best": "Рекорд {{score}} · игр: {{plays}}",
+  "game.bestShort": "Рекорд {{score}}"
 }

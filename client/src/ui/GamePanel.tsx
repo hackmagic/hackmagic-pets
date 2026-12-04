@@ -6,11 +6,12 @@ import { factoryFromLevel, LEVEL_GAME_META } from "../game/levels/factory";
 import type { LevelConfig, LevelGameId } from "../game/levels/types";
 import { validateLevel } from "../game/levels/validate";
 import { useGameStore, type GameMode } from "../store/gameStore";
+import { gameProgress } from "../game/progress/GameProgressSync";
 
 interface GamePanelProps {
   inGame: boolean;
   currentGameId: string | null;
-  onEnter: (factory: GameFactory, gameId: string, mode: GameMode) => void;
+  onEnter: (factory: GameFactory, gameId: string, mode: GameMode, levelId: string) => void;
   onExit: () => void;
   onSetMode: (mode: GameMode) => void;
 }
@@ -59,10 +60,31 @@ export function GamePanel({
   const [levelId, setLevelId] = useState(BUILTIN_LEVELS[0].id);
   const [draft, setDraft] = useState<LevelConfig>(BUILTIN_LEVELS[0]);
   const [editing, setEditing] = useState(false);
-  const { score, lives, timeLeft, status, mode, agentMode } = useGameStore();
+  const [progressTick, setProgressTick] = useState(0);
+  const { score, lives, timeLeft, status, mode, agentMode, bestScore } = useGameStore();
 
   const gameLevels = useMemo(() => BUILTIN_LEVELS.filter((l) => l.game === game), [game]);
   const validation = useMemo(() => validateLevel(draft), [draft]);
+
+  // 选中关卡的历史成绩（本地 + 服务端合并后的结果）。
+  // 依赖 status/inGame 是为了在结算那一刻重新读缓存——游玩中缓存会更新。
+  const selectedProgress = useMemo(
+    () => gameProgress.get(game, levelId),
+    [game, levelId, status, inGame, progressTick],
+  );
+
+  // 打开面板时拉一次服务端进度：换设备后不用先玩一局才看得到历史成绩。
+  // 未登录/离线时 refreshFromServer 直接返回本地数据，不发请求。
+  useEffect(() => {
+    if (!open || inGame) return;
+    let alive = true;
+    void gameProgress.refreshFromServer().then(() => {
+      if (alive) setProgressTick((v) => v + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open, inGame]);
 
   // 切换玩法时自动选中该玩法的第一关
   useEffect(() => {
@@ -83,7 +105,7 @@ export function GamePanel({
     : null;
   const start = () => {
     if (!validation.ok || !validation.level) return;
-    onEnter(factoryFromLevel(validation.level), validation.level.game, mode);
+    onEnter(factoryFromLevel(validation.level), validation.level.game, mode, validation.level.id);
   };
 
   if (!open) {
@@ -143,6 +165,9 @@ export function GamePanel({
               <strong>
                 {status === "won" ? t("game.result.won") : t("game.result.lost")}
               </strong>
+              <span className="gp-best">
+                {t("game.bestShort", { score: bestScore })}
+              </span>
               <button className="gp-restart" onClick={start}>
                 {t("game.restart")}
               </button>
@@ -180,6 +205,15 @@ export function GamePanel({
               </button>
             ))}
           </div>
+
+          {selectedProgress && selectedProgress.plays > 0 && (
+            <p className="gp-hint gp-best-line">
+              {t("game.best", {
+                score: selectedProgress.bestScore,
+                plays: selectedProgress.plays,
+              })}
+            </p>
+          )}
 
           {/* 关卡编辑器（L3） */}
           <button className="gp-edit-toggle" onClick={() => setEditing((v) => !v)}>

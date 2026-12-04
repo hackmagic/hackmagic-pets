@@ -18,8 +18,8 @@ use sqlx::PgPool;
 
 use crate::db::Database;
 use crate::models::{
-    Asset, AssetType, License, Order, OrderStatus, PetMemory, PetProfile, StoreItem, StoreStatus,
-    User, UserRole,
+    Asset, AssetType, GameProgress, GameRecord, License, Order, OrderStatus, PetMemory, PetProfile,
+    StoreItem, StoreStatus, User, UserRole,
 };
 
 // ============================================================
@@ -90,9 +90,31 @@ pub trait PetRepo: Send + Sync {
 /// 单用户记忆保留上限（超出裁剪最旧，与路由层语义一致）
 pub const MAX_PET_MEMORIES: usize = 200;
 
+/// 单用户战绩保留上限（超出裁剪最旧，防止长期游玩把表撑爆）
+pub const MAX_GAME_RECORDS: usize = 500;
+
+/// 单次查询战绩的默认上限
+pub const DEFAULT_GAME_RECORD_LIMIT: usize = 20;
+
+/// 游戏进度与战绩仓储（L4）。
+#[async_trait]
+pub trait GameRepo: Send + Sync {
+    /// 写入一局结果，并原子地累加到进度。
+    ///
+    /// - `best_score` 取 `max(旧值, 新值)`（多端离线游玩不会把最高分改小）
+    /// - `plays` +1、`total_seconds` 累加、`cleared` 按 `outcome == "won"` 置位
+    async fn save_game_record(&self, record: &GameRecord) -> anyhow::Result<GameProgress>;
+
+    /// 读取某用户的全部进度（按最近游玩倒序）
+    async fn list_game_progress(&self, user_id: &str) -> Vec<GameProgress>;
+
+    /// 读取最近战绩（时间倒序，`limit` 由调用方夹紧）
+    async fn list_game_records(&self, user_id: &str, limit: usize) -> Vec<GameRecord>;
+}
+
 // 组合 Repository（仅 Repo 实现，避免 blanket 冲突）
 pub trait Repository:
-    UserRepo + AssetRepo + LicenseRepo + OrderRepo + StoreRepo + PetRepo
+    UserRepo + AssetRepo + LicenseRepo + OrderRepo + StoreRepo + PetRepo + GameRepo
 {
 }
 
@@ -121,6 +143,10 @@ pub struct MemoryRepo {
     pet_profiles: Arc<Mutex<HashMap<String, PetProfile>>>,
     /// 宠物记忆（user_id -> memories）
     pet_memories: Arc<Mutex<HashMap<String, Vec<PetMemory>>>>,
+    /// 游戏进度（user|game|level -> progress）
+    game_progress: Arc<Mutex<HashMap<String, GameProgress>>>,
+    /// 游戏战绩（user_id -> records，按写入顺序）
+    game_records: Arc<Mutex<HashMap<String, Vec<GameRecord>>>>,
 }
 
 impl MemoryRepo {
@@ -134,6 +160,8 @@ impl MemoryRepo {
             store_items: Arc::new(Mutex::new(HashMap::new())),
             pet_profiles: Arc::new(Mutex::new(HashMap::new())),
             pet_memories: Arc::new(Mutex::new(HashMap::new())),
+            game_progress: Arc::new(Mutex::new(HashMap::new())),
+            game_records: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -359,6 +387,70 @@ impl PetRepo for MemoryRepo {
             .get(user_id)
             .cloned()
             .unwrap_or_default()
+    }
+}
+
+/// 进度键：内存实现没有联合主键，用不可见分隔符拼 key。
+fn progress_key(user_id: &str, game_id: &str, level_id: &str) -> String {
+    format!("{user_id}\u{1}{game_id}\u{1}{level_id}")
+}
+
+#[async_trait]
+impl GameRepo for MemoryRepo {
+    async fn save_game_record(&self, record: &GameRecord) -> anyhow::Result<GameProgress> {
+        let key = progress_key(&record.user_id, &record.game_id, &record.level_id);
+        let progress = {
+            let mut map = self.game_progress.lock().unwrap();
+            let entry = map.entry(key).or_insert_with(|| GameProgress {
+                user_id: record.user_id.clone(),
+                game_id: record.game_id.clone(),
+                level_id: record.level_id.clone(),
+                best_score: 0,
+                plays: 0,
+                total_seconds: 0,
+                cleared: false,
+                updated_at: record.created_at,
+            });
+            // 与 PG 的 GREATEST / 累加语义保持一致
+            entry.best_score = entry.best_score.max(record.score);
+            entry.plays = entry.plays.saturating_add(1);
+            entry.total_seconds = entry
+                .total_seconds
+                .saturating_add(record.duration_seconds.max(0));
+            entry.cleared = entry.cleared || record.outcome == "won";
+            entry.updated_at = entry.updated_at.max(record.created_at);
+            entry.clone()
+        };
+
+        let mut store = self.game_records.lock().unwrap();
+        let list = store.entry(record.user_id.clone()).or_default();
+        list.push(record.clone());
+        if list.len() > MAX_GAME_RECORDS {
+            list.drain(0..list.len() - MAX_GAME_RECORDS);
+        }
+        Ok(progress)
+    }
+
+    async fn list_game_progress(&self, user_id: &str) -> Vec<GameProgress> {
+        let mut list: Vec<GameProgress> = self
+            .game_progress
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|p| p.user_id == user_id)
+            .cloned()
+            .collect();
+        list.sort_by_key(|p| std::cmp::Reverse(p.updated_at));
+        list
+    }
+
+    async fn list_game_records(&self, user_id: &str, limit: usize) -> Vec<GameRecord> {
+        let store = self.game_records.lock().unwrap();
+        let Some(list) = store.get(user_id) else {
+            return Vec::new();
+        };
+        // 内存里按写入顺序追加，倒序取最近 limit 条
+        list.iter().rev().take(limit).cloned().collect()
     }
 }
 
@@ -951,8 +1043,130 @@ impl PetRepo for PgRepo {
     }
 }
 
-fn parse_type(s: &str) -> AssetType {
-    match s {
+#[async_trait]
+impl GameRepo for PgRepo {
+    async fn save_game_record(&self, record: &GameRecord) -> anyhow::Result<GameProgress> {
+        // id 由调用方生成；非法 id 兜底重新生成，避免整局战绩写不进去
+        let id = uuid::Uuid::parse_str(&record.id).unwrap_or_else(|_| uuid::Uuid::new_v4());
+
+        sqlx::query(
+            "INSERT INTO pet_game_records
+                (id, user_id, game_id, level_id, mode, outcome, score, duration_seconds, created_at)
+             VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, to_timestamp($9::double precision))
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(id)
+        .bind(&record.user_id)
+        .bind(&record.game_id)
+        .bind(&record.level_id)
+        .bind(&record.mode)
+        .bind(&record.outcome)
+        .bind(record.score)
+        .bind(record.duration_seconds)
+        .bind(record.created_at as f64)
+        .execute(&self.pool)
+        .await?;
+
+        // 进度累加与战绩写入放在同一请求里：一条 SQL 完成 UPSERT，
+        // 避免「战绩写成功、进度没更新」的半成功状态。
+        let row = sqlx::query_as::<_, (String, String, String, i64, i64, i64, bool, i64)>(
+            "INSERT INTO pet_game_progress
+                (user_id, game_id, level_id, best_score, plays, total_seconds, cleared, updated_at)
+             VALUES ($1::uuid, $2, $3, $4, 1, $5, $6, to_timestamp($7::double precision))
+             ON CONFLICT (user_id, game_id, level_id) DO UPDATE SET
+                best_score    = GREATEST(pet_game_progress.best_score, EXCLUDED.best_score),
+                plays         = pet_game_progress.plays + 1,
+                total_seconds = pet_game_progress.total_seconds + EXCLUDED.total_seconds,
+                cleared       = pet_game_progress.cleared OR EXCLUDED.cleared,
+                updated_at    = GREATEST(pet_game_progress.updated_at, EXCLUDED.updated_at)
+             RETURNING user_id::text, game_id, level_id, best_score, plays, total_seconds,
+                       cleared, EXTRACT(EPOCH FROM updated_at)::bigint",
+        )
+        .bind(&record.user_id)
+        .bind(&record.game_id)
+        .bind(&record.level_id)
+        .bind(record.score)
+        .bind(record.duration_seconds.max(0))
+        .bind(record.outcome == "won")
+        .bind(record.created_at as f64)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(GameProgress {
+            user_id: row.0,
+            game_id: row.1,
+            level_id: row.2,
+            best_score: row.3,
+            plays: row.4.clamp(0, u32::MAX as i64) as u32,
+            total_seconds: row.5,
+            cleared: row.6,
+            updated_at: row.7,
+        })
+    }
+
+    async fn list_game_progress(&self, user_id: &str) -> Vec<GameProgress> {
+        sqlx::query_as::<_, (String, String, String, i64, i64, i64, bool, i64)>(
+            "SELECT user_id::text, game_id, level_id, best_score, plays, total_seconds,
+                    cleared, EXTRACT(EPOCH FROM updated_at)::bigint
+             FROM pet_game_progress
+             WHERE user_id = $1::uuid
+             ORDER BY updated_at DESC",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询游戏进度失败，降级为空结果: {e}");
+            Default::default()
+        })
+        .into_iter()
+        .map(|r| GameProgress {
+            user_id: r.0,
+            game_id: r.1,
+            level_id: r.2,
+            best_score: r.3,
+            plays: r.4.clamp(0, u32::MAX as i64) as u32,
+            total_seconds: r.5,
+            cleared: r.6,
+            updated_at: r.7,
+        })
+        .collect()
+    }
+
+    async fn list_game_records(&self, user_id: &str, limit: usize) -> Vec<GameRecord> {
+        sqlx::query_as::<_, (String, String, String, String, String, String, i64, i64, i64)>(
+            "SELECT id::text, user_id::text, game_id, level_id, mode, outcome, score,
+                    duration_seconds, EXTRACT(EPOCH FROM created_at)::bigint
+             FROM pet_game_records
+             WHERE user_id = $1::uuid
+             ORDER BY created_at DESC, id DESC
+             LIMIT $2",
+        )
+        .bind(user_id)
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("PG 查询游戏战绩失败，降级为空结果: {e}");
+            Default::default()
+        })
+        .into_iter()
+        .map(|r| GameRecord {
+            id: r.0,
+            user_id: r.1,
+            game_id: r.2,
+            level_id: r.3,
+            mode: r.4,
+            outcome: r.5,
+            score: r.6,
+            duration_seconds: r.7,
+            created_at: r.8,
+        })
+        .collect()
+    }
+}
+
+fn parse_type(s: &str) -> AssetType {    match s {
         "model" => AssetType::Model,
         "action" => AssetType::Action,
         "music" => AssetType::Music,
@@ -1127,6 +1341,20 @@ impl Repo {
     pub async fn list_pet_memories(&self, user_id: &str) -> Vec<PetMemory> {
         PetRepo::list_pet_memories(self, user_id).await
     }
+
+    // ---------- 宠物游戏进度/战绩（L4） ----------
+
+    pub async fn save_game_record(&self, record: &GameRecord) -> anyhow::Result<GameProgress> {
+        GameRepo::save_game_record(self, record).await
+    }
+
+    pub async fn list_game_progress(&self, user_id: &str) -> Vec<GameProgress> {
+        GameRepo::list_game_progress(self, user_id).await
+    }
+
+    pub async fn list_game_records(&self, user_id: &str, limit: usize) -> Vec<GameRecord> {
+        GameRepo::list_game_records(self, user_id, limit).await
+    }
 }
 
 macro_rules! impl_repo {
@@ -1186,6 +1414,12 @@ impl_repo!(PetRepo;
     find_pet_profile(user_id: &str) -> Option<PetProfile>;
     save_pet_memory(memory: &PetMemory) -> anyhow::Result<()>;
     list_pet_memories(user_id: &str) -> Vec<PetMemory>;
+);
+
+impl_repo!(GameRepo;
+    save_game_record(record: &GameRecord) -> anyhow::Result<GameProgress>;
+    list_game_progress(user_id: &str) -> Vec<GameProgress>;
+    list_game_records(user_id: &str, limit: usize) -> Vec<GameRecord>;
 );
 
 impl Repository for Repo {}

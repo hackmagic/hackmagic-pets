@@ -124,6 +124,24 @@ pub fn assistant_collect_activity(
     collectors::activity::collect(store_ref, &gate, start, end)
 }
 
+/// 记录一局游戏时长（L4 数据打通 → 习惯挖掘）。
+///
+/// 与采集命令不同，这里未授权时**静默返回 false** 而不是报错：
+/// 游戏结算是用户主流程，不能因为「没开采集授权」弹错误；
+/// 也不能每局都写一条 deny 审计把日志刷满。
+#[tauri::command]
+pub fn assistant_record_game_play(
+    state: State<'_, AssistantState>,
+    seconds: u32,
+) -> AssistResult<bool> {
+    let store_ref = store(&state);
+    if !store_ref.has_consent(Purpose::Activity.as_str(), NOTICE_VERSION)? {
+        return Ok(false);
+    }
+    store_ref.record_game_play(seconds)?;
+    Ok(true)
+}
+
 #[tauri::command]
 pub fn assistant_collect_recent_files(
     state: State<'_, AssistantState>,

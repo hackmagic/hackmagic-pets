@@ -12,6 +12,28 @@
 
 ---
 
+## 2026-12-04 本地小游戏 L4（数据打通：进度/战绩持久化 + 跨端同步 + 习惯挖掘）
+
+> 按 `docs/acceptance.md` 六步流程验收，记录见 `docs/acceptance-log.md`。
+
+| 项目 | 状态 | 落地位置 / 证据 |
+|------|------|----------------|
+| 服务端表结构 | ✅ 完成 | `server/migrations/005_pet_game.sql`：`pet_game_progress`（user×game×level 主键、最高分/次数/累计时长/通关标记）、`pet_game_records`（单局汇总）；两个索引；幂等 DDL |
+| 仓储层 | ✅ 完成 | `GameRepo`（内存 + PG 双实现）：一局写入同时 UPSERT 进度，`GREATEST` 保证最高分只增不减；单用户战绩上限 500 条 |
+| 服务端 API | ✅ 完成 | `GET /api/pet/games/progress`、`GET/POST /api/pet/games/records`；`user_id` 一律取 token，入参白名单校验（mode/outcome/分值/时长/非法字符）；6 例路由测试 |
+| 客户端同步 | ✅ 完成 | `game/progress/GameProgressSync.ts`：localStorage 先写、登录后上传、失败进待补队列（上限 50）、多端合并取 max 不重复计数；8 例单测 |
+| 结算上报 | ✅ 完成 | `PetScene.detectGameOutcome()`：玩家/自主两种模式都在结算帧上报（含模式、胜负、得分、时长）；中途退出不产生战绩 |
+| 面板展示 | ✅ 完成 | `GamePanel` 显示「最高分 N · 已玩 M 次」，结算面板显示最高分；打开面板即拉取服务端进度（换设备无需先玩一局）；13 语言 +2 key |
+| 习惯挖掘 | ✅ 完成（桌面端未实机） | Tauri `assistant_record_game_play` → `Store::record_game_play()` 按分钟摊入 `activity_minutes`（app=`pet-game`，尊重采集授权）；2 例单测 |
+
+**验证**：客户端 34 文件 / **455 通过**、`tsc --noEmit` 0 错误、13 语言 × 240 key 一致、`npm run build` 成功；服务端 **104 通过**（+4 ignored）、clippy 零告警；Tauri **136 通过**、clippy 零告警；AI 服务 38 通过。
+
+**浏览器实测（真实登录 + 真实服务端）**：超时判负写入 `plays=1/total=28s`；自主通关写入 `won/90 分/cleared=true`；中途退出不新增战绩；清空本地缓存（模拟新设备）后打开面板从服务端恢复「已玩 3 次」；登出后完成一局进入待补队列，重新登录打开面板自动补传（`pending=[]`，服务端 `plays=3`）；接落物与收集躲避进度分别计数；未带 token 访问返回 401。截图：`docs/evidence/2026-12-04-l4-progress-sync.png`、`2026-12-04-l4-victory-record.png`。
+
+**已知限制**：习惯挖掘命令只在 Tauri 桌面端生效，本次仅在单元测试层验证（未启动桌面壳实机游玩）；浏览器预览下静默跳过。
+
+---
+
 ## 2026-12-03 本地小游戏 L3（玩法扩展 + 关卡数据 + 编辑器）
 
 > 按 `docs/acceptance.md` 六步流程验收，记录见 `docs/acceptance-log.md`。
@@ -94,7 +116,7 @@
 | **监控告警** | ✅ 80% | 告警规则/看板就绪；`record_request()` 已接入中间件，`http_requests_total` 真实增长；AI `/metrics` 已修 |
 | **一键启动/日志** | ✅ 85% | 动作日志批量落盘；Tauri 下真实写入应用数据目录（原子替换），浏览器保留 localStorage 兜底 |
 | **AI 生活管家（M0–M4 代码）** | 🟡 M0 已验收；M2/M3 已实装；M4 部分 | 引导/档案/授权/钥匙串/Provider/宠物提醒/本地库（M0）；习惯挖掘 + 自动化执行审计（M2）；记忆分层 + 安全规则 + Agent Pack（M3）；托管代理配额 + 目录后台 + macOS 骨架（M4，需 PG 与真实签名）；第二人复核签字按用户要求暂不处理 |
-| **本地小游戏（宠物 × 游戏）** | ✅ L0 宿主骨架 + L1 收集躲避 + L2 自主游玩 + L3 玩法扩展已验收 | 目标与架构见 `docs/pet-game-prd.md` v2.0：游戏内置客户端本地运行，宠物为玩家角色，支持玩家操控与宠物自主游玩双模式。**2026-12-03 完成 L0**：`GameHost` + `GameController` 契约 + 游戏相机 + 输入上下文隔离 + 沙盒占位玩法 + 游戏面板（复用现有 glb / `PetRuntime` / 动作库 / 行为状态机，零新资产）。**同日完成 L1**：`CollectGame` 收集躲避（按住持续移动、自动/空格拾取、巡逻危险物、生命/无敌、计时、胜负结算、HUD 与重开），12 例单测；浏览器实测按住 D 移动 x 0→2.24、收集金币得分 0→10、碰危险物掉命 3→2、超时判负、收齐 9 金币得分 90 判胜、重开重置、Esc 退出后相机/位置还原、失焦不卡键、桌宠/游戏快捷键隔离（clip idle↔dance）。验收记录：`docs/acceptance-log.md`「L1 收集躲避玩法」；截图 `docs/evidence/2026-12-03-l1-collect-gameplay.png`、`2026-12-03-l1-collect-victory.png`。**同日完成 L2**：`PetAgent` 效用决策（避险/脱困/休息/收集四级优先级）+ 行为状态机联动 + 玩家/自主双模式随时切换不重开局 + 自主通关成长反哺；17 例单测；浏览器实测自主收齐 9 金币通关、避险 9 次生命不掉、玩家接管按键生效、退出完整还原。验收记录：`docs/acceptance-log.md`「L2 宠物自主游玩」；截图 `docs/evidence/2026-12-03-l2-autonomous-victory.png`。**同日完成 L3**：接落物第二玩法 + 关卡纯数据格式与白名单校验 + 关卡编辑器；两个玩法共用宿主零改动（验证可插拔）；跨玩法 AI 迁移中发现并修复 3 个真实适配缺陷。35 例新增单测；浏览器实测两玩法通关、编辑器参数生效、非法输入拦截。验收记录：`docs/acceptance-log.md`「L3 玩法扩展」；截图 `docs/evidence/2026-12-03-l3-catch-autonomous-victory.png` |
+| **本地小游戏（宠物 × 游戏）** | ✅ L0 宿主骨架 + L1 收集躲避 + L2 自主游玩 + L3 玩法扩展 + L4 数据打通已验收 | 目标与架构见 `docs/pet-game-prd.md` v2.0：游戏内置客户端本地运行，宠物为玩家角色，支持玩家操控与宠物自主游玩双模式。**2026-12-03 完成 L0**：`GameHost` + `GameController` 契约 + 游戏相机 + 输入上下文隔离 + 沙盒占位玩法 + 游戏面板（复用现有 glb / `PetRuntime` / 动作库 / 行为状态机，零新资产）。**同日完成 L1**：`CollectGame` 收集躲避（按住持续移动、自动/空格拾取、巡逻危险物、生命/无敌、计时、胜负结算、HUD 与重开），12 例单测；浏览器实测按住 D 移动 x 0→2.24、收集金币得分 0→10、碰危险物掉命 3→2、超时判负、收齐 9 金币得分 90 判胜、重开重置、Esc 退出后相机/位置还原、失焦不卡键、桌宠/游戏快捷键隔离（clip idle↔dance）。验收记录：`docs/acceptance-log.md`「L1 收集躲避玩法」；截图 `docs/evidence/2026-12-03-l1-collect-gameplay.png`、`2026-12-03-l1-collect-victory.png`。**同日完成 L2**：`PetAgent` 效用决策（避险/脱困/休息/收集四级优先级）+ 行为状态机联动 + 玩家/自主双模式随时切换不重开局 + 自主通关成长反哺；17 例单测；浏览器实测自主收齐 9 金币通关、避险 9 次生命不掉、玩家接管按键生效、退出完整还原。验收记录：`docs/acceptance-log.md`「L2 宠物自主游玩」；截图 `docs/evidence/2026-12-03-l2-autonomous-victory.png`。**同日完成 L3**：接落物第二玩法 + 关卡纯数据格式与白名单校验 + 关卡编辑器；两个玩法共用宿主零改动（验证可插拔）；跨玩法 AI 迁移中发现并修复 3 个真实适配缺陷。35 例新增单测；浏览器实测两玩法通关、编辑器参数生效、非法输入拦截。验收记录：`docs/acceptance-log.md`「L3 玩法扩展」；截图 `docs/evidence/2026-12-03-l3-catch-autonomous-victory.png`。**2026-12-04 完成 L4**：服务端 `pet_game_progress`/`pet_game_records` 表 + `GameRepo`（内存/PG）+ 3 个鉴权接口；客户端本地缓存 + 登录同步 + 离线待补队列 + 多端合并取 max；面板展示最高分/次数；Tauri 游戏时长进 `activity_minutes`。实测跨设备恢复、离线补传、按玩法分离计数。验收记录：`docs/acceptance-log.md`「L4 数据打通」；截图 `docs/evidence/2026-12-04-l4-progress-sync.png`、`2026-12-04-l4-victory-record.png` |
 
 ---
 

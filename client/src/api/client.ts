@@ -71,6 +71,36 @@ export interface Settlement {
   amount: number;
 }
 
+// ===== 游戏进度 / 战绩（L4，字段与服务端 snake_case 对齐） =====
+
+/** 某个玩法关卡的累计进度（服务端权威，可跨端） */
+export interface GameProgress {
+  user_id?: string;
+  game_id: string;
+  level_id: string;
+  best_score: number;
+  plays: number;
+  total_seconds: number;
+  cleared: boolean;
+  updated_at?: number;
+}
+
+/** 上报一局战绩所需的字段（只上报汇总，不上报逐帧事件） */
+export interface GameRecordInput {
+  game_id: string;
+  level_id: string;
+  mode: "player" | "auto";
+  outcome: "won" | "lost";
+  score: number;
+  duration_seconds: number;
+}
+
+/** 服务端返回的战绩记录 */
+export interface GameRecord extends GameRecordInput {
+  id: string;
+  created_at: number;
+}
+
 const TOKEN_KEY = "hackmagic_pets_token";
 const USER_KEY = "hackmagic_pets_user";
 
@@ -292,6 +322,57 @@ export class ApiClient {
       return await this.request("/api/pet/legacy", "POST", { pet_name: petName ?? "" });
     } catch {
       return null;
+    }
+  }
+
+  // ===== 游戏进度 / 战绩（L4） =====
+
+  /**
+   * 读取全部游戏进度。
+   *
+   * 失败（未登录/离线/服务端不可用）返回空数组——调用方应回退到本地缓存，
+   * 不能让「同步不可用」阻断游玩。
+   */
+  async getGameProgress(): Promise<GameProgress[]> {
+    if (!this.isLoggedIn) return [];
+    try {
+      const r = await this.request<{ progress: GameProgress[] }>(
+        "/api/pet/games/progress",
+        "GET",
+      );
+      return r.progress ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 写入一局战绩并取回累加后的进度；失败返回 null（本地缓存仍然有效） */
+  async saveGameRecord(
+    record: GameRecordInput,
+  ): Promise<{ record: GameRecord; progress: GameProgress } | null> {
+    if (!this.isLoggedIn) return null;
+    try {
+      return await this.request<{ record: GameRecord; progress: GameProgress }>(
+        "/api/pet/games/records",
+        "POST",
+        record,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  /** 读取最近战绩（时间倒序） */
+  async getGameRecords(limit = 20): Promise<GameRecord[]> {
+    if (!this.isLoggedIn) return [];
+    try {
+      const r = await this.request<{ records: GameRecord[] }>(
+        `/api/pet/games/records?limit=${limit}`,
+        "GET",
+      );
+      return r.records ?? [];
+    } catch {
+      return [];
     }
   }
 
